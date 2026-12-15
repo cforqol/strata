@@ -113,7 +113,9 @@ func (c *Client) argv(s spec) []string {
 	if s.sub == "" {
 		return append(a, s.flags...)
 	}
-	a = append(a, "--log-json", s.sub, "--lock-wait", strconv.Itoa(c.cfg.LockWait))
+	a = append(a, "--log-json")
+	a = append(a, strings.Fields(s.sub)...) // "key export" is a sub-subcommand
+	a = append(a, "--lock-wait", strconv.Itoa(c.cfg.LockWait))
 	a = append(a, s.flags...)
 	a = append(a, "--")
 	return append(a, s.pos...)

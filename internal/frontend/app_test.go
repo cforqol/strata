@@ -39,6 +39,9 @@ type fakeBackend struct {
 	}
 	createRes adapter.CreateResult
 	createErr error
+
+	initMode, exportDest string
+	initErr, exportErr   error
 }
 
 func (f *fakeBackend) Snapshots(context.Context) ([]core.Snapshot, error) { return f.snaps, f.snapErr }
@@ -313,6 +316,7 @@ func TestClassifyMatrix(t *testing.T) {
 		context.Canceled: ExitInterrupted,
 		&adapter.Error{Kind: adapter.KindCanceled}:     ExitInterrupted,
 		&core.PathError{Err: core.ErrNotDir}:           ExitNotFound,
+		&config.Error{File: "c", Msg: "m"}:             ExitConfig,
 		core.ErrInvalidPath:                            ExitNotFound,
 		&adapter.Error{Kind: adapter.KindUnreachable}:  ExitUnreachable,
 		&adapter.Error{Kind: adapter.KindNotInstalled}: ExitConfig,

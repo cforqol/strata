@@ -47,6 +47,8 @@ type Settings struct {
 type Backend interface {
 	core.FS
 	Create(ctx context.Context, name string, paths []string, opts adapter.CreateOptions) (adapter.CreateResult, error)
+	InitRepo(ctx context.Context, mode string) error
+	ExportKey(ctx context.Context, dest string) error
 }
 
 // App wires the commands to their dependencies; every field is injectable.
@@ -78,6 +80,13 @@ func (b borgBackend) Create(ctx context.Context, name string, paths []string, o 
 	return b.cl.Create(ctx, name, paths, o)
 }
 
+func (b borgBackend) InitRepo(ctx context.Context, mode string) error {
+	return b.cl.InitRepo(ctx, mode)
+}
+func (b borgBackend) ExportKey(ctx context.Context, dest string) error {
+	return b.cl.ExportKey(ctx, dest)
+}
+
 func openBorg(s Settings, log *slog.Logger) (Backend, error) {
 	cl, err := adapter.NewClient(adapter.Config{Repo: s.Repo, Passphrase: adapter.Passphrase{File: s.PassphraseFile, Command: s.PassphraseCommand}, Logger: log})
 	if err != nil {
@@ -91,6 +100,7 @@ const usage = `usage: strata [--repo PATH] [--passphrase-file FILE] [--verbose] 
   list                          list snapshots, newest first
   cat [-s SNAPSHOT] PATH        write a file's contents to standard output
   run [--name N] PATH...        back up PATHs into a new snapshot now
+  init --repo-path PATH ...     one-time setup; writes the config once (see strata init -h)
 
 The repository comes from --repo or STRATA_REPO; the passphrase file from
 --passphrase-file or STRATA_PASSPHRASE_FILE.
@@ -134,6 +144,9 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		level = slog.LevelDebug
 	}
 	log := slog.New(slog.NewTextHandler(a.Err, &slog.HandlerOptions{Level: level}))
+	if cmd == "init" {
+		return a.initCmd(ctx, a.configPath(*cfgFlag), cargs, log)
+	}
 	var run func(context.Context, Backend, []string) int
 	switch cmd {
 	case "list":
@@ -186,6 +199,13 @@ func (a *App) settings(repo, pass, cfgFlag string, home bool) (Settings, int, bo
 	return Settings{}, ExitConfig, false
 }
 
+func (a *App) configPath(flagVal string) string {
+	if flagVal != "" {
+		return flagVal
+	}
+	return a.ConfigPath()
+}
+
 func (a *App) fail(err error) { _, _ = fmt.Fprintln(a.Err, "strata:", err) }
 
 // failCode prints err with a hint and maps it to an exit code.
@@ -205,6 +225,8 @@ func classify(err error) (int, string) {
 	case errors.Is(err, core.ErrPathNotFound), errors.Is(err, core.ErrNotDir), errors.Is(err, core.ErrNotFile),
 		errors.Is(err, core.ErrInvalidPath), errors.Is(err, core.ErrNoSnapshot):
 		return ExitNotFound, ""
+	case errors.Is(err, config.ErrConfig):
+		return ExitConfig, ""
 	case errors.Is(err, core.ErrBadSelector):
 		return ExitConfig, "selectors: @latest, @2024-11-20, @2024-11-20T15:04, @~3d (m h d w mo y) or a snapshot name"
 	case errors.Is(err, adapter.KindUnreachable):
