@@ -160,7 +160,7 @@ func (b *builder) add(ctx context.Context, e adapter.Entry) error {
 func (s *Store) IndexSnapshot(ctx context.Context, src Source, snap core.Snapshot) (int64, error) {
 	tx, err := s.wdb.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, fmt.Errorf("index %q: %w", snap.Name, err)
+		return 0, fmt.Errorf("index %q: %w", snap.Name, busy(err))
 	}
 	defer func() { _ = tx.Rollback() }()
 

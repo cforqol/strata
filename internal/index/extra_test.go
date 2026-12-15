@@ -282,3 +282,37 @@ func TestSnapshotsDoesNotWaitForBusyIndex(t *testing.T) {
 		t.Fatalf("Snapshots waited %v", d)
 	}
 }
+
+func TestIndexSnapshotReportsBusyWhenAnotherWriterHoldsTheLock(t *testing.T) {
+	old := busyTimeoutMS
+	busyTimeoutMS = 150
+	defer func() { busyTimeoutMS = old }()
+	ctx := context.Background()
+	f := newFake()
+	s := openStore(t)
+	_, _ = s.Bind(ctx, f.repoID)
+	tx, err := s.wdb.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO meta(k,v) VALUES('held','1')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.IndexSnapshot(ctx, f, snaps(f)[0]); !errors.Is(err, ErrBusy) {
+		t.Fatalf("want ErrBusy, got %v", err)
+	}
+}
+
+func TestResetDoesNotWipeAFreshSchema(t *testing.T) {
+	ctx := context.Background()
+	f := newFake()
+	s := openStore(t)
+	indexAll(t, s, f)
+	if err := s.reset(ctx, "", true); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Complete(ctx, "job-a") {
+		t.Fatal("a usable index must survive a conditional reset")
+	}
+}

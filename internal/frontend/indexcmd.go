@@ -63,11 +63,18 @@ func (a *App) indexMissing(ctx context.Context, ib indexed, snaps []core.Snapsho
 			_, _ = fmt.Fprintf(a.Err, "strata: indexing %d new snapshot(s) first...\n", len(d.Unindexed))
 		}
 	}
-	return st.IndexMissing(ctx, ib.IndexSource(), snaps, func(sn core.Snapshot, i, n int) {
+	err = st.IndexMissing(ctx, ib.IndexSource(), snaps, func(sn core.Snapshot, i, n int) {
 		if !a.json {
 			_, _ = fmt.Fprintf(a.Err, "  [%d/%d] %s\n", i, n, sanitizeName(sn.Name))
 		}
 	})
+	if errors.Is(err, index.ErrBusy) {
+		// A background indexer is already at work on the same data: use what is
+		// indexed and say so (the results report the gap).
+		_, _ = fmt.Fprintln(a.Err, "strata: another indexer is busy; answering from what is indexed so far")
+		return nil
+	}
+	return err
 }
 
 // indexCmd is `strata index`: status, explicit build, rebuild or the

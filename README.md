@@ -17,6 +17,8 @@ is `borg` (1.2 or newer 1.x).
 | Command | What it does |
 | --- | --- |
 | `strata list` | Snapshots, newest first (plain `strata` shows this once configured) |
+| `strata run [--job A,B]` | Run the configured jobs: snapshot, retention, compact, verify, index, record |
+| `strata status` | Last attempt and last success of every job |
 | `strata ls [-s SEL] [-l] [-H] [-t [-L N]] [PATH]` | List a folder: short, long, tree |
 | `strata find [-p] [--job J] [--after D] [--before D] [--min-size S] [--max-size S] [--latest\|--deleted] [--all-versions] [-n N] [--no-index] QUERY` | Search names across every snapshot (substring or glob) |
 | `strata history PATH` | Every version of a path, including the snapshot where it vanished |
@@ -49,3 +51,10 @@ never a shell.
 Layout: `internal/adapter` (borg), `internal/core` (virtual filesystem), `internal/config`,
 `internal/policy` (jobs, later), `internal/frontend` (CLI). See `docs/` (ADRs, features, service logic, roadmap)
 and `CONTRIBUTING.md`. License: AGPL-3.0-or-later.
+
+## Retention in one line
+
+`retention = "daily=7 weekly=4 monthly=6"` keeps the newest snapshot of each of the last 7 days,
+4 weeks and 6 months. The number of snapshots is nearly free, because identical data is stored
+once; what costs space is churn, the volume of data that changes between snapshots. Most people
+over-think retention and under-think churn.

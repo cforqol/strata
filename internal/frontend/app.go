@@ -19,6 +19,7 @@ import (
 	"github.com/cforqol/strata/internal/config"
 	"github.com/cforqol/strata/internal/core"
 	"github.com/cforqol/strata/internal/index"
+	"github.com/cforqol/strata/internal/policy"
 )
 
 // Exit codes (plan 18.1). ExitNotFound is an extension for browse commands:
@@ -44,6 +45,10 @@ type Settings struct {
 	// AutoIndex lets commands start a detached background indexer after a
 	// fall-through (config index.auto_update).
 	AutoIndex bool
+	// Config is the loaded configuration (nil when the repository came from flags).
+	Config *config.Config
+	// StatePath and LockPath hold the run record and the local run lock.
+	StatePath, LockPath string
 }
 
 // Backend is what the commands need: the core plus snapshot creation.
@@ -67,13 +72,19 @@ type App struct {
 	Opener          func(ctx context.Context, path string) error // hands a file to the desktop handler
 	TempDir         func() string                                // where `open` keeps temporary copies
 	Open            func(Settings, *slog.Logger) (Backend, error)
-	LoadConfig      func(path string) (*config.Config, error) // default: config.Load with the process environment
-	ConfigPath      func() string                             // default: the XDG location
-	IndexPath       func() string                             // default index file; nil disables the index unless the config names one
-	Spawn           func(args []string) error                 // starts a detached `strata` with args; nil disables background indexing
+	LoadConfig      func(path string) (*config.Config, error)        // default: config.Load with the process environment
+	ConfigPath      func() string                                    // default: the XDG location
+	IndexPath       func() string                                    // default index file; nil disables the index unless the config names one
+	Spawn           func(args []string) error                        // starts a detached `strata` with args; nil disables background indexing
+	StatePath       func() string                                    // default: the XDG state location of the run record
+	LockPath        func() string                                    // default: the XDG state location of the run lock
+	Dial            func(ctx context.Context, addr string) error     // reachability probe of a remote destination
+	RunCmd          func(ctx context.Context, argv []string) error   // runs hooks and the wake relay (argv, never a shell)
+	Sleep           func(ctx context.Context, d time.Duration) error // waits between wake polls
 	Version, Commit string
 
-	json bool // --json for the current Run
+	json bool     // --json for the current Run
+	cur  Settings // resolved settings of the current Run
 }
 
 // New returns an App using the process environment and real borg.
@@ -90,6 +101,8 @@ func New(out, errw io.Writer, version, commit string) *App {
 		ConfigPath: func() string { return config.DefaultEnv().DefaultConfigPath() },
 		IndexPath:  func() string { return config.DefaultEnv().DefaultIndexPath() },
 		Spawn:      spawnDetached,
+		StatePath:  func() string { return config.DefaultEnv().DefaultStatePath() },
+		LockPath:   func() string { return config.DefaultEnv().DefaultLockPath() },
 		Version:    version, Commit: commit}
 }
 
@@ -102,6 +115,9 @@ type borgBackend struct {
 // IndexFS and IndexSource let the index commands reach the index.
 func (b borgBackend) IndexFS() *index.FS        { return b.idx }
 func (b borgBackend) IndexSource() index.Source { return b.cl }
+
+// PolicyRepo hands the policy layer the engine operations a run needs.
+func (b borgBackend) PolicyRepo() policy.Repo { return b.cl }
 
 func (b borgBackend) Create(ctx context.Context, name string, paths []string, o adapter.CreateOptions) (adapter.CreateResult, error) {
 	return b.cl.Create(ctx, name, paths, o)
@@ -161,7 +177,9 @@ Verify and maintain
   index [--status|--rebuild]        build or inspect the search index (it builds itself when needed)
 
 Backup
-  run [--name N] PATH...            back up PATHs into a new snapshot now
+  run [--job A,B]                   run the configured jobs now (snapshot, retention, verify)
+  run [--name N] PATH...            back up PATHs into a new snapshot now (ad hoc)
+  status                            last attempt and last success of every job
   init --repo-path PATH ...         one-time setup; writes the config once (strata init -h)
 
 SEL is a snapshot selector: @latest (default), @2024-11-20, @2024-11-20T15:04, @~3d, or a snapshot name.
@@ -234,6 +252,8 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		run = a.drillCmd
 	case "index":
 		run = a.indexCmd
+	case "status":
+		run = a.statusCmd
 	default:
 		a.fail(fmt.Errorf("unknown command %q", cmd))
 		_, _ = fmt.Fprint(a.Err, usage)
@@ -247,6 +267,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	if err != nil {
 		return a.failCode(err)
 	}
+	a.cur = st
 	code = run(ctx, b, cargs)
 	a.scheduleIndexing(b, st, globals(*repo, *pass, *cfgFlag), cmd)
 	return code
@@ -287,7 +308,7 @@ func (a *App) settings(repo, pass, cfgFlag string, home bool) (Settings, int, bo
 		idxPath = a.IndexPath()
 	}
 	if repo != "" {
-		return Settings{Repo: repo, PassphraseFile: pass, IndexPath: idxPath, AutoIndex: true}, 0, true
+		return Settings{Repo: repo, PassphraseFile: pass, IndexPath: idxPath, AutoIndex: true, StatePath: a.statePath(), LockPath: a.lockPath()}, 0, true
 	}
 	path, explicit := cfgFlag, cfgFlag != ""
 	if !explicit {
@@ -298,7 +319,7 @@ func (a *App) settings(repo, pass, cfgFlag string, home bool) (Settings, int, bo
 	case err == nil:
 		d := cfg.Destination
 		s := Settings{Repo: d.RepoURL(), PassphraseFile: d.PassphraseFile, PassphraseCommand: d.PassphraseCommand,
-			IndexPath: idxPath, AutoIndex: cfg.Index.AutoUpdate}
+			IndexPath: idxPath, AutoIndex: cfg.Index.AutoUpdate, Config: cfg, StatePath: a.statePath(), LockPath: a.lockPath()}
 		if idxPath != "" && cfg.Index.Path != "" {
 			s.IndexPath = cfg.Index.Path
 		}
@@ -312,6 +333,20 @@ func (a *App) settings(repo, pass, cfgFlag string, home bool) (Settings, int, bo
 	}
 	a.fail(err)
 	return Settings{}, ExitConfig, false
+}
+
+func (a *App) statePath() string {
+	if a.StatePath != nil {
+		return a.StatePath()
+	}
+	return ""
+}
+
+func (a *App) lockPath() string {
+	if a.LockPath != nil {
+		return a.LockPath()
+	}
+	return ""
 }
 
 func (a *App) configPath(flagVal string) string {

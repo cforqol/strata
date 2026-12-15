@@ -60,6 +60,17 @@ the version is unchanged from the previous snapshot, `present`, `size`, `mtime`)
 ### `drill`
 `snapshot`, `checked`, `bytes`, `failures` (`[{path, reason}]`), `ok`. Exit code 3 when `ok` is false.
 
+### `run` (jobs)
+`strata run` without paths: `busy` (another run holds the lock), `jobs` (`job`, `result` = `ok`,
+`warning`, `failed` or `skipped`, `snapshot`, `stored_size`, `duration_seconds`, `error`, `detail`),
+`stages` (nine, in order: `lock`, `probe`, `capacity`, `snapshot`, `retention`, `compact`, `verify`,
+`index`, `record`, each with `status` `ok`, `failed`, `skipped` or `deferred`), `warnings`, `fatal`
+(why the run stopped early, or empty), `exit_code`.
+
+### `status`
+`jobs`: per job `job`, `last_attempt`, `last_success`, `duration_seconds`, `bytes`, `snapshot_name`,
+`snapshot_id`, `result`, `exit_code`, `error` (bounded excerpt).
+
 ### `home` (no destination configured)
 `{"configured": false, "setup_command": "…", "config_path": "…"}`.
 
