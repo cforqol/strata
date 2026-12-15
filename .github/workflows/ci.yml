@@ -17,7 +17,11 @@ jobs:
           unformatted="$(gofmt -l .)"
           if [[ -n "$unformatted" ]]; then echo "gofmt needed:" >&2; echo "$unformatted" >&2; exit 1; fi
       - run: go vet ./...
+      - name: Install borgbackup (integration tests require it)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq borgbackup && borg --version
       - run: go test -race -count=1 -coverprofile=coverage.out ./...
+        env:
+          STRATA_REQUIRE_BORG: "1"
       - name: Coverage gate (90%)
         run: |
           pct="$(go tool cover -func=coverage.out | tail -1 | awk '{gsub("%","",$NF); print $NF}')"
