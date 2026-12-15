@@ -5,15 +5,20 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/cforqol/strata/internal/version"
 )
 
-func main() {
-	if len(os.Args) > 1 && os.Args[1] == "--version" {
-		fmt.Println("strata", version.Version(), version.Commit)
-		return
+func main() { os.Exit(run(os.Args[1:], os.Stdout)) }
+
+// run executes the CLI and returns the process exit code.
+func run(args []string, out io.Writer) int {
+	if len(args) > 0 && args[0] == "--version" {
+		_, _ = fmt.Fprintln(out, "strata", version.Version(), version.Commit)
+		return 0
 	}
-	fmt.Println("strata: not configured. Run `strata init` to set up.")
+	_, _ = fmt.Fprintln(out, "strata: not configured. Run `strata init` to set up.")
+	return 0
 }
