@@ -15,7 +15,11 @@ import (
 type PruneOptions struct {
 	// Prefix limits pruning to snapshots whose name starts with it, so one
 	// job's retention never touches another job's snapshots.
-	Prefix                                 string
+	Prefix string
+	// TimestampSuffix restricts the match to Prefix followed by a strata
+	// timestamp (YYYYMMDDTHHMMSSZ), so a job "home" can never match the
+	// snapshots of a job called "home-2".
+	TimestampSuffix                        bool
 	Hourly, Daily, Weekly, Monthly, Yearly int
 }
 
@@ -57,7 +61,11 @@ func (c *Client) Prune(ctx context.Context, o PruneOptions) error {
 		return errors.New("adapter: invalid prefix")
 	}
 	if o.Prefix != "" {
-		flags = append(flags, "--glob-archives="+globEscape(o.Prefix)+"*")
+		tail := "*"
+		if o.TimestampSuffix {
+			tail = strings.Repeat("[0-9]", 8) + "T" + strings.Repeat("[0-9]", 6) + "Z"
+		}
+		flags = append(flags, "--glob-archives="+globEscape(o.Prefix)+tail)
 	}
 	return c.run(ctx, spec{op: "prune", sub: "prune", flags: flags, pos: []string{c.cfg.Repo}}, drain)
 }

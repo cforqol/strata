@@ -394,3 +394,36 @@ func TestRunCanceled(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestRunSavesRecordAfterEveryJobEvenWhenInterrupted(t *testing.T) {
+	repo := &fakeRepo{}
+	r := newRunner(t, repo)
+	ctx, cancel := context.WithCancel(context.Background())
+	r.Hooks = func(_ context.Context, argv []string) error {
+		if argv[0] == "stop" {
+			cancel() // the user presses Ctrl-C after the first job finished
+		}
+		return nil
+	}
+	js := []Job{{Name: "a", Paths: []string{"/a"}, PostHook: []string{"stop"}}, {Name: "b", Paths: []string{"/b"}}}
+	if _, err := r.Run(ctx, js); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v", err)
+	}
+	st, _ := r.State.Load()
+	if st.Jobs["a"].Result != ResultOK || st.Jobs["b"].Job != "" {
+		t.Fatalf("finished work must be recorded, unstarted work not: %+v", st.Jobs)
+	}
+}
+
+func TestRunHookTimeout(t *testing.T) {
+	r := newRunner(t, &fakeRepo{})
+	r.HookTimeout = 20 * time.Millisecond
+	r.Hooks = func(ctx context.Context, argv []string) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	rep, _ := r.Run(context.Background(), []Job{{Name: "a", Paths: []string{"/a"}, PreHook: []string{"hang"}}})
+	if rep.Jobs[0].Result != ResultFailed || !errors.Is(rep.Jobs[0].Err, context.DeadlineExceeded) {
+		t.Fatalf("a stuck hook must time out and fail the job: %+v", rep.Jobs[0])
+	}
+}

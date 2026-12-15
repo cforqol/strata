@@ -333,8 +333,10 @@ func TestRecoveryHelpers(t *testing.T) {
 		t.Error("past snapshots are normal")
 	}
 	j := Job{Name: "home"}
-	got := PartialSnapshots([]string{"home-1", "home-2.checkpoint", "home-3.checkpoint.4", "other-2.checkpoint", "homework.checkpoint"}, j)
-	if !reflect.DeepEqual(got, []string{"home-2.checkpoint", "home-3.checkpoint.4"}) {
+	got := PartialSnapshots([]string{
+		"home-20241122T120000Z", "home-20241122T120000Z.checkpoint", "home-20241123T120000Z.checkpoint.4",
+		"home-2-20241122T120000Z.checkpoint", "other-20241122T120000Z.checkpoint", "homework.checkpoint", "home-x.checkpoint"}, j)
+	if !reflect.DeepEqual(got, []string{"home-20241122T120000Z.checkpoint", "home-20241123T120000Z.checkpoint.4"}) {
 		t.Errorf("partials %v", got)
 	}
 	mounts := "sysfs /sys sysfs rw 0 0\nborgfs /mnt/my\\040backups fuse.borgfs rw 0 0\n/dev/sda1 /home ext4 rw 0 0\n"
@@ -379,5 +381,35 @@ func TestFileLockExclusive(t *testing.T) {
 	u2()
 	if _, _, err := FileLock(filepath.Join(p, "x", "y")); err == nil {
 		t.Error("unwritable location must be an error")
+	}
+}
+
+func TestRetentionNeverCrossesJobs(t *testing.T) {
+	// Job "home" and job "home-2" share a prefix; the prune match must be anchored on the timestamp.
+	o := Retention{Daily: 3}.PruneOptions(Job{Name: "home"}.Prefix())
+	if !o.TimestampSuffix || o.Prefix != "home-" {
+		t.Fatalf("%+v", o)
+	}
+}
+
+func TestRouteBroadcastLoopback(t *testing.T) {
+	ip, err := RouteBroadcast("127.0.0.1")
+	if err != nil {
+		t.Skip("no loopback route:", err)
+	}
+	if !ip.Equal(net.IPv4(127, 255, 255, 255)) {
+		t.Errorf("loopback broadcast = %v", ip)
+	}
+	if _, err := broadcastOfLocal(net.ParseIP("203.0.113.9")); err == nil {
+		t.Error("an address no interface owns must fail")
+	}
+	w, err := NewWake(WakeConfig{HardwareAddr: "aa:bb:cc:dd:ee:ff", Host: "127.0.0.1"}, func(_ context.Context, bc string, _ []byte) error {
+		if bc != "127.255.255.255" {
+			t.Errorf("derived broadcast %q", bc)
+		}
+		return nil
+	}, nil)
+	if err != nil || w(context.Background()) != nil {
+		t.Fatalf("wake: %v", err)
 	}
 }

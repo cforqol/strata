@@ -77,5 +77,5 @@ func (r Retention) String() string {
 
 // PruneOptions maps the policy onto the engine's prune, scoped to prefix.
 func (r Retention) PruneOptions(prefix string) adapter.PruneOptions {
-	return adapter.PruneOptions{Prefix: prefix, Hourly: r.Hourly, Daily: r.Daily, Weekly: r.Weekly, Monthly: r.Monthly, Yearly: r.Yearly}
+	return adapter.PruneOptions{Prefix: prefix, TimestampSuffix: true, Hourly: r.Hourly, Daily: r.Daily, Weekly: r.Weekly, Monthly: r.Monthly, Yearly: r.Yearly}
 }

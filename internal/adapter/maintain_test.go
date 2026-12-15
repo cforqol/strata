@@ -25,6 +25,13 @@ func TestMaintenanceArgv(t *testing.T) {
 	if argvOf(fe) != want {
 		t.Fatalf("prune argv %q", fe.calls[0].Argv)
 	}
+	fe2 := &fakeExec{next: canned("", 0, "")}
+	if err := newTestClient(t, fe2, nil).Prune(ctx, PruneOptions{Prefix: "home-", TimestampSuffix: true, Daily: 3}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(argvOf(fe2), "--glob-archives=home-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z\x00") {
+		t.Fatalf("anchored glob: %q", fe2.calls[0].Argv)
+	}
 	for name, fn := range map[string]func(*Client) error{
 		"compact": func(c *Client) error { return c.Compact(ctx) },
 		"check":   func(c *Client) error { return c.CheckRepository(ctx) },
@@ -76,9 +83,14 @@ func TestIntegrationPruneCompactCheckDelete(t *testing.T) {
 	fx := borgtest.New(t)
 	base := time.Now().UTC().Add(-100 * 24 * time.Hour)
 	for i := 0; i < 5; i++ {
-		fx.Archive("jobA-"+string(rune('a'+i)), base.Add(time.Duration(i)*24*time.Hour), map[string]string{"f": "x" + string(rune('a'+i))})
+		at := base.Add(time.Duration(i) * 24 * time.Hour)
+		fx.Archive("jobA-"+at.Format("20060102T150405Z"), at, map[string]string{"f": "x" + string(rune('a'+i))})
 	}
 	fx.Archive("jobB-old", base, map[string]string{"f": "b"})
+	// A job whose name extends another's must never be pruned by it.
+	for i := 0; i < 3; i++ {
+		fx.Archive("jobA-2-2024112"+string(rune('1'+i))+"T120000Z", base.Add(time.Duration(i)*time.Hour), map[string]string{"f": "other" + string(rune('a'+i))})
+	}
 	c := clientFor(t, fx, nil)
 	ctx := context.Background()
 	names := func() []string {
@@ -92,11 +104,14 @@ func TestIntegrationPruneCompactCheckDelete(t *testing.T) {
 		}
 		return out
 	}
-	if err := c.Prune(ctx, PruneOptions{Prefix: "jobA-", Daily: 2}); err != nil {
+	if err := c.Prune(ctx, PruneOptions{Prefix: "jobA-", TimestampSuffix: true, Daily: 2}); err != nil {
 		t.Fatal(err)
 	}
 	got := strings.Join(names(), ",")
-	if strings.Count(got, "jobA-") != 2 || !strings.Contains(got, "jobB-old") {
+	if strings.Count(got, "jobA-2-") != 3 {
+		t.Fatalf("job jobA-2 lost snapshots to job jobA: %s", got)
+	}
+	if strings.Count(got, "jobA-") != 5 || !strings.Contains(got, "jobB-old") {
 		t.Fatalf("prune must keep 2 of jobA and leave jobB alone: %s", got)
 	}
 	if err := c.Compact(ctx); err != nil {

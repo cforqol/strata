@@ -279,7 +279,7 @@ func (s *Store) Sync(ctx context.Context, repo []core.Snapshot) (Drift, error) {
 	}
 	tx, err := s.wdb.BeginTx(ctx, nil)
 	if err != nil {
-		return d, err
+		return d, busy(err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, n := range append(append([]string{}, d.Vanished...), d.Rewritten...) {

@@ -3,6 +3,7 @@
 package policy
 
 import (
+	"regexp"
 	"strings"
 	"time"
 )
@@ -24,9 +25,10 @@ func ClockSkew(newest, now time.Time) (time.Duration, bool) {
 // belong to the job (plan 18.2: partial snapshots from interrupted runs are
 // identified and handled).
 func PartialSnapshots(names []string, j Job) []string {
+	re := regexp.MustCompile("^" + regexp.QuoteMeta(j.Prefix()) + `\d{8}T\d{6}Z\.checkpoint(\.\d+)?$`)
 	var out []string
 	for _, n := range names {
-		if strings.HasPrefix(n, j.Prefix()) && (strings.HasSuffix(n, ".checkpoint") || strings.Contains(n, ".checkpoint.")) {
+		if re.MatchString(n) {
 			out = append(out, n)
 		}
 	}

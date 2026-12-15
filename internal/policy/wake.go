@@ -103,6 +103,37 @@ func SubnetBroadcast(ip net.IP, mask net.IPMask) (net.IP, error) {
 	return out, nil
 }
 
+// RouteBroadcast returns the subnet-directed broadcast address of the local
+// network that routes to host. No packet is sent: connecting a UDP socket only
+// asks the kernel which local address would be used.
+func RouteBroadcast(host string) (net.IP, error) {
+	var d net.Dialer
+	c, err := d.DialContext(context.Background(), "udp4", net.JoinHostPort(host, "9")) // connect() on UDP only selects a route
+	if err != nil {
+		return nil, err
+	}
+	local, _ := c.LocalAddr().(*net.UDPAddr)
+	_ = c.Close()
+	if local == nil {
+		return nil, errors.New("no local address")
+	}
+	return broadcastOfLocal(local.IP)
+}
+
+// broadcastOfLocal finds the interface owning ip and derives its broadcast address.
+func broadcastOfLocal(ip net.IP) (net.IP, error) {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && n.IP.Equal(ip) {
+			return SubnetBroadcast(ip, n.Mask)
+		}
+	}
+	return nil, errors.New("no interface owns the routed address")
+}
+
 // GlobalBroadcast is the fallback destination.
 var GlobalBroadcast = net.IPv4bcast
 
@@ -132,6 +163,9 @@ type WakeConfig struct {
 	HardwareAddr string
 	// Broadcast is the broadcast address; empty falls back to the global one.
 	Broadcast string
+	// Host is the destination host; with no Broadcast, the subnet-directed
+	// broadcast of the interface that routes to it is derived (plan 8.3).
+	Host string
 	// Relay is an always-on host on the server's network that sends the
 	// packet on our behalf; empty sends it directly.
 	Relay string
@@ -149,6 +183,11 @@ func NewWake(c WakeConfig, send PacketSender, relaySend func(ctx context.Context
 		return nil, err
 	}
 	bc := c.Broadcast
+	if bc == "" && c.Host != "" {
+		if ip, err := RouteBroadcast(c.Host); err == nil {
+			bc = ip.String()
+		}
+	}
 	if bc == "" {
 		bc = GlobalBroadcast.String()
 	}

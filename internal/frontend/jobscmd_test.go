@@ -219,7 +219,7 @@ func TestRunJobsBusyAndUnreachableAndWake(t *testing.T) {
 	e.ran = nil
 	h.err.Reset()
 	h.run("run")
-	if len(e.ran) != 1 || strings.Join(e.ran[0], " ") != "ssh -o BatchMode=yes -- pi.lan wakeonlan -i 192.168.1.255 aa:bb:cc:dd:ee:ff" {
+	if len(e.ran) != 1 || strings.Join(e.ran[0], " ") != "ssh -o BatchMode=yes -o ConnectTimeout=10 -- pi.lan wakeonlan -i 192.168.1.255 aa:bb:cc:dd:ee:ff" {
 		t.Fatalf("relay command: %v", e.ran)
 	}
 	if !strings.Contains(h.err.String(), "waiting for the destination to wake: 5s") {

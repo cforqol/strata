@@ -73,6 +73,9 @@ type Runner struct {
 	PathExists func(string) bool
 	Now        func() time.Time
 	Log        *slog.Logger
+	// HookTimeout bounds each hook (default 15 minutes) so a stuck hook cannot
+	// hold the run lock forever.
+	HookTimeout time.Duration
 }
 
 // Stage names, in order.
@@ -262,6 +265,10 @@ func (r *Runner) Run(ctx context.Context, jobs []Job) (Report, error) {
 		res := r.runJob(ctx, j, &rep)
 		rep.Jobs = append(rep.Jobs, res)
 		r.record(&state, j, res)
+		// Save after every job so an interruption never loses finished work.
+		if err := r.State.Save(state); err != nil {
+			rep.warn("could not save the run record: %s", Excerpt(err.Error()))
+		}
 		switch res.Result {
 		case ResultOK, ResultWarning:
 			made = append(made, j)
@@ -297,7 +304,7 @@ func (r *Runner) Run(ctx context.Context, jobs []Job) (Report, error) {
 			rep.stage(StageCompact, StageOK, "")
 		}
 	} else {
-		rep.stage(StageCompact, StageSkipped, "nothing was pruned")
+		rep.stage(StageCompact, StageSkipped, "no snapshot was made")
 	}
 
 	// 7. Fast verification after every run.
@@ -326,6 +333,17 @@ func (r *Runner) Run(ctx context.Context, jobs []Job) (Report, error) {
 		rep.stage(StageRecord, StageOK, "")
 	}
 	return rep, ctx.Err()
+}
+
+// hook runs one hook under the hook timeout.
+func (r *Runner) hook(ctx context.Context, argv []string) error {
+	d := r.HookTimeout
+	if d <= 0 {
+		d = 15 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	return r.Hooks(ctx, argv)
 }
 
 func (r *Runner) where() string {
@@ -375,13 +393,13 @@ func (r *Runner) runJob(ctx context.Context, j Job, rep *Report) JobResult {
 	}
 	defer func() {
 		if len(j.PostHook) > 0 && r.Hooks != nil {
-			if err := r.Hooks(context.WithoutCancel(ctx), j.PostHook); err != nil {
+			if err := r.hook(context.WithoutCancel(ctx), j.PostHook); err != nil {
 				rep.warn("job %s: post-hook failed: %s", j.Name, Excerpt(err.Error()))
 			}
 		}
 	}()
 	if len(j.PreHook) > 0 && r.Hooks != nil {
-		if err := r.Hooks(ctx, j.PreHook); err != nil {
+		if err := r.hook(ctx, j.PreHook); err != nil {
 			res.Result, res.Err = ResultFailed, fmt.Errorf("pre-hook failed: %w", err)
 			return res
 		}

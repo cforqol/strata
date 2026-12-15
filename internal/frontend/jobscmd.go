@@ -110,9 +110,11 @@ func (a *App) availability(d config.Destination) (*policy.Availability, error) {
 		return dial(ctx, net.JoinHostPort(d.Host, strconv.Itoa(port)))
 	}
 	relay := func(ctx context.Context, host, mac, bc string) error {
-		return run(ctx, []string{"ssh", "-o", "BatchMode=yes", "--", host, "wakeonlan", "-i", bc, mac})
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		return run(ctx, []string{"ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", host, "wakeonlan", "-i", bc, mac})
 	}
-	wake, err := policy.NewWake(policy.WakeConfig{HardwareAddr: d.HardwareAddr, Broadcast: d.Broadcast, Relay: d.WakeRelay}, policy.UDPSender, relay)
+	wake, err := policy.NewWake(policy.WakeConfig{HardwareAddr: d.HardwareAddr, Broadcast: d.Broadcast, Host: d.Host, Relay: d.WakeRelay}, policy.UDPSender, relay)
 	if err != nil {
 		return nil, err
 	}
