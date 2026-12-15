@@ -107,8 +107,10 @@ func SubnetBroadcast(ip net.IP, mask net.IPMask) (net.IP, error) {
 // network that routes to host. No packet is sent: connecting a UDP socket only
 // asks the kernel which local address would be used.
 func RouteBroadcast(host string) (net.IP, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second) // a hostname lookup must not stall a wake
+	defer cancel()
 	var d net.Dialer
-	c, err := d.DialContext(context.Background(), "udp4", net.JoinHostPort(host, "9")) // connect() on UDP only selects a route
+	c, err := d.DialContext(ctx, "udp4", net.JoinHostPort(host, "9")) // connect() on UDP only selects a route
 	if err != nil {
 		return nil, err
 	}

@@ -9,8 +9,9 @@ adapter never import. Decisions:
   traversal (`--one-file-system`, opt out with `CrossFileSystems`), the standard cache excludes
   (config already merges them; `WithDefaults` guarantees them once for jobs built in code), the
   exclusion marker `.nobackup` (`--exclude-if-present`), retention `daily=7 weekly=4 monthly=6`,
-  compression `zstd,3`. Snapshots are named `<job>-<UTC timestamp>`; the name prefix scopes
-  retention to the job and is what `strata find --job` filters on. Hooks are argument lists run
+  compression `zstd,3`. Snapshots are named `<job>-<UTC timestamp>`. Retention and partial-snapshot cleanup match the
+  prefix followed by exactly a timestamp (`<job>-` + `YYYYMMDDTHHMMSSZ`), so a job `home` can never
+  touch the snapshots of a job `home-2`; `strata find --job` filters on the plain prefix. Hooks are argument lists run
   without a shell: a failing pre-hook fails (skips) the job, the post-hook always runs and only
   warns.
 - **Run sequence (plan 8.2).** `Runner.Run` performs nine stages with the specified failure
@@ -29,8 +30,8 @@ adapter never import. Decisions:
   or existence of a local repository path), then the wake request, then polling at a fixed interval
   until `wake_timeout`, printing the elapsed wait; on timeout a distinct unreachable error that
   names the next step. Packet: standard 102-byte magic packet over UDP to port 9, sent to the
-  configured broadcast address (the subnet-directed broadcast is preferred; `SubnetBroadcast` computes
-  it, the global broadcast is the fallback). With `wake_relay` set the packet is sent from that host
+  configured broadcast address (the subnet-directed broadcast is preferred: with no `broadcast` configured it is derived from the
+  interface that routes to the destination, and the global broadcast is the fallback). With `wake_relay` set the packet is sent from that host
   over `ssh ... wakeonlan -i BROADCAST MAC` (needs the `wakeonlan` tool there); without it, a client
   outside the network gets the documented limitation in the error, never a silent failure. The
   locked-pool warning is a pure parser (`PoolLockRisk`) over `zfs get` output; wiring it into
@@ -58,3 +59,6 @@ adapter never import. Decisions:
   next attempt of that job, which discards it only after an unreachable retry; a general
   "partial snapshot sweep" at the start of every run is a deliberate non-goal (borg checkpoints are
   also resumable data).
+- **Interruption and time limits.** The run record is saved after every job, so Ctrl-C keeps the
+  work already done. Hooks run under a 15 minute limit and the wake relay under 30 seconds
+  (`ConnectTimeout=10`), so a stuck helper cannot hold the run lock.
