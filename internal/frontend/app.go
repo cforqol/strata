@@ -52,6 +52,7 @@ type App struct {
 	Out, Err        io.Writer
 	Getenv          func(string) string
 	Now             func() time.Time
+	Loc             *time.Location // zone for date selectors; nil means time.Local
 	Open            func(Settings, *slog.Logger) (Backend, error)
 	Version, Commit string
 }
@@ -170,8 +171,10 @@ func classify(err error) (int, string) {
 	case errors.Is(err, context.Canceled), errors.Is(err, adapter.KindCanceled):
 		return ExitInterrupted, ""
 	case errors.Is(err, core.ErrPathNotFound), errors.Is(err, core.ErrNotDir), errors.Is(err, core.ErrNotFile),
-		errors.Is(err, core.ErrInvalidPath), errors.Is(err, errNoSnapshots):
+		errors.Is(err, core.ErrInvalidPath), errors.Is(err, core.ErrNoSnapshot):
 		return ExitNotFound, ""
+	case errors.Is(err, core.ErrBadSelector):
+		return ExitConfig, "selectors: @latest, @2024-11-20, @2024-11-20T15:04, @~3d (m h d w mo y) or a snapshot name"
 	case errors.Is(err, adapter.KindUnreachable):
 		return ExitUnreachable, "the destination could not be reached; check the network and that the server is awake"
 	case errors.Is(err, adapter.KindNotInstalled), errors.Is(err, adapter.KindUnsupported):
@@ -186,7 +189,13 @@ func classify(err error) (int, string) {
 	return ExitRepo, ""
 }
 
-var errNoSnapshots = errors.New("the repository has no snapshots yet")
+func (a *App) selectorEnv() core.Env {
+	loc := a.Loc
+	if loc == nil {
+		loc = time.Local
+	}
+	return core.Env{Now: a.Now(), Loc: loc}
+}
 
 func (a *App) list(ctx context.Context, b Backend, args []string) int {
 	if len(args) != 0 {
@@ -238,22 +247,16 @@ func age(d time.Duration) string {
 func (a *App) cat(ctx context.Context, b Backend, args []string) int {
 	fs := flag.NewFlagSet("cat", flag.ContinueOnError)
 	fs.SetOutput(a.Err)
-	snap := fs.String("s", "", "snapshot name (default: the newest)")
+	snap := fs.String("s", "", "snapshot selector: @latest (default), @2024-11-20, @~3d or a snapshot name")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 1 {
 		_, _ = fmt.Fprintln(a.Err, "usage: strata cat [-s SNAPSHOT] PATH")
 		return ExitConfig
 	}
-	if *snap == "" {
-		snaps, err := b.Snapshots(ctx)
-		if err != nil {
-			return a.failCode(err)
-		}
-		if len(snaps) == 0 {
-			return a.failCode(errNoSnapshots)
-		}
-		*snap = snaps[0].Name
+	sn, err := core.SelectSnapshot(ctx, b, *snap, a.selectorEnv())
+	if err != nil {
+		return a.failCode(err)
 	}
-	rc, err := b.Open(ctx, *snap, fs.Arg(0))
+	rc, err := b.Open(ctx, sn.Name, fs.Arg(0))
 	if err != nil {
 		return a.failCode(err)
 	}

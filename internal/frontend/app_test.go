@@ -165,7 +165,7 @@ func TestList(t *testing.T) {
 func TestCat(t *testing.T) {
 	h := newHarness(map[string]string{"STRATA_REPO": "r"})
 	h.be.content = "data\x00\xff"
-	h.be.snaps = []core.Snapshot{{Name: "newest"}, {Name: "older"}}
+	h.be.snaps = []core.Snapshot{{Name: "newest", Time: epoch}, {Name: "older", Time: epoch.Add(-time.Hour)}}
 	if h.run("cat", "docs/a b.txt") != ExitOK || h.out.String() != "data\x00\xff" || h.be.opened != [2]string{"newest", "docs/a b.txt"} {
 		t.Fatalf("%q %v", h.out.String(), h.be.opened)
 	}
@@ -173,6 +173,17 @@ func TestCat(t *testing.T) {
 	if h.be.opened != [2]string{"older", "x"} {
 		t.Fatalf("%v", h.be.opened)
 	}
+	h.be.snaps = []core.Snapshot{{Name: "d2", Time: epoch}, {Name: "d1", Time: epoch.Add(-48 * time.Hour)}}
+	h.app.Loc = time.UTC
+	h.run("cat", "-s", "@~1d", "x")
+	if h.be.opened[0] != "d1" {
+		t.Fatalf("relative selector: %v", h.be.opened)
+	}
+	h.run("cat", "-s", "@2024-11-21", "x")
+	if h.be.opened[0] != "d1" {
+		t.Fatalf("date selector: %v", h.be.opened)
+	}
+	h.be.snaps = []core.Snapshot{{Name: "newest", Time: epoch}, {Name: "older", Time: epoch.Add(-time.Hour)}}
 	if h.run("cat") != ExitConfig || h.run("cat", "a", "b") != ExitConfig {
 		t.Error("bad usage accepted")
 	}
@@ -182,6 +193,9 @@ func TestCat(t *testing.T) {
 	}
 	h.be.openErr = nil
 	h.be.snaps = nil
+	if h.run("cat", "-s", "@~") != ExitConfig {
+		t.Error("bad selector must be a configuration error")
+	}
 	if h.run("cat", "x") != ExitNotFound || !strings.Contains(h.err.String(), "no snapshots") {
 		t.Errorf("empty repo: %q", h.err.String())
 	}
@@ -207,6 +221,7 @@ func (brokenBackend) Open(context.Context, string, string) (io.ReadCloser, error
 func TestCatStreamFailureIsReported(t *testing.T) {
 	h := newHarness(map[string]string{"STRATA_REPO": "r"})
 	bb := &brokenBackend{}
+	bb.snaps = []core.Snapshot{{Name: "s", Time: epoch}}
 	h.app.Open = func(Settings, *slog.Logger) (Backend, error) { return bb, nil }
 	if code := h.run("cat", "-s", "s", "x"); code != ExitRepo || !strings.Contains(h.err.String(), "damage") {
 		t.Fatalf("code %d %q", code, h.err.String())
