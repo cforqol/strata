@@ -123,7 +123,7 @@ func TestPidAliveAndSameHost(t *testing.T) {
 func TestIntegrationStaleLock(t *testing.T) {
 	fx := borgtest.New(t)
 	c := clientFor(t, fx, nil)
-	cmd := exec.Command(fx.Bin, "with-lock", fx.Repo, "sleep", "60") // #nosec G204 -- test
+	cmd := exec.CommandContext(context.Background(), fx.Bin, "with-lock", fx.Repo, "sleep", "60") // #nosec G204 -- test
 	cmd.Env = append(os.Environ(), fx.Env...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
