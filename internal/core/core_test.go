@@ -5,6 +5,7 @@ package core
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"strings"
@@ -30,6 +31,10 @@ type fakeSource struct {
 }
 
 func (f *fakeSource) ListArchives(context.Context) (adapter.Listing, error) { return f.listing, f.err }
+
+func (f *fakeSource) Extract(_ context.Context, archive, p string) (io.ReadCloser, error) {
+	return io.NopCloser(strings.NewReader("content of " + archive + ":" + p)), nil
+}
 
 func (f *fakeSource) WalkEntries(_ context.Context, archive, prefix string, fn func(adapter.Entry) error) error {
 	if f.err != nil {
@@ -199,6 +204,23 @@ func TestChildren(t *testing.T) {
 	}
 }
 
+func TestOpen(t *testing.T) {
+	ctx := context.Background()
+	d := NewDirect(tree(), nil)
+	rc, err := d.Open(ctx, "s", "/docs/a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := io.ReadAll(rc); string(b) != "content of s:docs/a.txt" {
+		t.Errorf("%q", b)
+	}
+	for p, want := range map[string]error{"docs": ErrNotFile, "docs/ln": ErrNotFile, "implied": ErrNotFile, "nope": ErrPathNotFound, "a/../b": ErrInvalidPath} {
+		if _, err := d.Open(ctx, "s", p); !errors.Is(err, want) {
+			t.Errorf("%q: %v want %v", p, err, want)
+		}
+	}
+}
+
 // Real borg through the real adapter, including hostile file names.
 func TestIntegrationDirectOverRealRepository(t *testing.T) {
 	t.Parallel()
@@ -232,6 +254,16 @@ func TestIntegrationDirectOverRealRepository(t *testing.T) {
 	}
 	if _, err := d.Resolve(ctx, "snap-2", "docs/old-only.txt"); !errors.Is(err, ErrPathNotFound) {
 		t.Errorf("file removed in snap-2: %v", err)
+	}
+	rc, err := d.Open(ctx, "snap-1", "docs/with space.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := io.ReadAll(rc); err != nil || string(b) != "space" {
+		t.Errorf("content %q %v", b, err)
+	}
+	if _, err := d.Open(ctx, "snap-2", "docs/old-only.txt"); !errors.Is(err, ErrPathNotFound) {
+		t.Errorf("open removed file: %v", err)
 	}
 	if _, err := d.Children(ctx, "no-such-snap", ""); !errors.Is(err, adapter.KindNotFound) {
 		t.Errorf("missing snapshot: %v", err)

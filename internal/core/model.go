@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 )
@@ -84,6 +85,10 @@ type FS interface {
 	Resolve(ctx context.Context, snapshot, path string) (Node, error)
 	// Children returns the direct children of the directory at path, sorted by name.
 	Children(ctx context.Context, snapshot, path string) ([]Node, error)
+	// Open streams the content of the regular file at path without buffering it.
+	// The caller must Close the stream; a read error (never io.EOF) means the
+	// content is incomplete.
+	Open(ctx context.Context, snapshot, path string) (io.ReadCloser, error)
 }
 
 // Sentinel errors. Adapter failures (auth, lock, unreachable...) pass through

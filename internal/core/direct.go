@@ -10,6 +10,7 @@ package core
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"path"
 	"sort"
@@ -23,6 +24,7 @@ import (
 type Source interface {
 	ListArchives(ctx context.Context) (adapter.Listing, error)
 	WalkEntries(ctx context.Context, archive, prefix string, fn func(adapter.Entry) error) error
+	Extract(ctx context.Context, archive, path string) (io.ReadCloser, error)
 }
 
 // Direct queries the repository each time: always correct, no state (plan 4.3).
@@ -178,4 +180,19 @@ func (d *Direct) Children(ctx context.Context, snapshot, raw string) ([]Node, er
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	d.log.Debug("listed children", "snapshot", snapshot, "count", len(out))
 	return out, nil
+}
+
+// Open implements FS. The node is resolved first: borg treats the path as a
+// subtree prefix and would silently emit nothing for a missing path or the
+// concatenated contents of a directory.
+func (d *Direct) Open(ctx context.Context, snapshot, raw string) (io.ReadCloser, error) {
+	n, err := d.Resolve(ctx, snapshot, raw)
+	if err != nil {
+		return nil, err
+	}
+	if n.Kind != KindFile {
+		return nil, &PathError{Snapshot: snapshot, Path: n.Path, Err: ErrNotFile}
+	}
+	d.log.Debug("open stream", "snapshot", snapshot, "size", n.Size)
+	return d.src.Extract(ctx, snapshot, n.Path)
 }

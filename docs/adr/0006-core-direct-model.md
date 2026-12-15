@@ -14,3 +14,12 @@ Status: accepted
 - Snapshots are newest first, ties broken by name for determinism.
 - Errors: `ErrPathNotFound`, `ErrNotDir`, `ErrNotFile`, `ErrInvalidPath` wrapped in a `PathError`
   carrying snapshot and path (feeds teaching errors, plan 7.5). Adapter failures pass through.
+
+## Open stream (ticket #6)
+`core.Open` resolves the node first and requires a regular file, because `borg extract --stdout`
+treats the path as a subtree prefix: a missing path silently yields no output and a directory
+yields concatenated contents. The adapter streams borg's stdout through a pipe (never buffered);
+reading to EOF reports borg's typed failure instead of `io.EOF` when borg exited with an error, so
+a truncated stream is never mistaken for a complete one. Closing early sends SIGTERM so borg
+releases its lock. Known limitation: hardlink entries (borg type `h`) map to `KindOther` and are
+not openable in 0.1.0 (tracked as a gap ticket).
