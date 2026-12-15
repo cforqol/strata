@@ -77,6 +77,7 @@ type App struct {
 	ConfigPath      func() string                                    // default: the XDG location
 	IndexPath       func() string                                    // default index file; nil disables the index unless the config names one
 	Spawn           func(args []string) error                        // starts a detached `strata` with args; nil disables background indexing
+	OverlayPath     func() string                                    // the tool-owned overlay written by add and rm
 	StatePath       func() string                                    // default: the XDG state location of the run record
 	LockPath        func() string                                    // default: the XDG state location of the run lock
 	Dial            func(ctx context.Context, addr string) error     // reachability probe of a remote destination
@@ -109,11 +110,12 @@ func New(out, errw io.Writer, version, commit string) *App {
 		IndexPath:  func() string { return config.DefaultEnv().DefaultIndexPath() },
 		Spawn:      spawnDetached,
 		In:         os.Stdin, Raw: rawTerminal,
-		UnitDir:   func() string { return config.DefaultEnv().UnitDir() },
-		Exe:       func() (string, error) { p, err := os.Executable(); return p, err },
-		StatePath: func() string { return config.DefaultEnv().DefaultStatePath() },
-		LockPath:  func() string { return config.DefaultEnv().DefaultLockPath() },
-		Version:   version, Commit: commit}
+		UnitDir:     func() string { return config.DefaultEnv().UnitDir() },
+		Exe:         func() (string, error) { p, err := os.Executable(); return p, err },
+		StatePath:   func() string { return config.DefaultEnv().DefaultStatePath() },
+		OverlayPath: func() string { return config.DefaultEnv().OverlayPath() },
+		LockPath:    func() string { return config.DefaultEnv().DefaultLockPath() },
+		Version:     version, Commit: commit}
 }
 
 type borgBackend struct {
@@ -195,6 +197,8 @@ Backup
   status                            last attempt and last success of every job
   diagnose                          read-only health check with the command that fixes each finding
   verify [--due|--structure|--full|--drill]   check the repository (weekly structure, monthly full, weekly restore drill)
+  add [--job J] PATH...             protect another folder from the next snapshot on (tool-owned overlay)
+  rm [--job J] PATH...              stop protecting a path in future snapshots (history is kept)
   schedule install|show|remove      systemd timers for runs and verification (strata schedule -h)
   shell                             interactive session: cd, ls, snapshot switching, Tab completion
   init --repo-path PATH ...         one-time setup; writes the config once (strata init -h)
@@ -246,6 +250,9 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	log := slog.New(slog.NewTextHandler(a.Err, &slog.HandlerOptions{Level: level}))
 	if cmd == "init" {
 		return a.initCmd(ctx, a.configPath(*cfgFlag), cargs, log)
+	}
+	if cmd == "add" || cmd == "rm" {
+		return a.editCmd(cmd, a.configPath(*cfgFlag), cargs)
 	}
 	if cmd == "schedule" {
 		return a.scheduleCmd(ctx, a.configPath(*cfgFlag), cargs)

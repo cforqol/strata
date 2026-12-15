@@ -81,6 +81,9 @@ the version is unchanged from the previous snapshot, `present`, `size`, `mtime`)
 `jobs`: per job `job`, `last_attempt`, `last_success`, `duration_seconds`, `bytes`, `snapshot_name`,
 `snapshot_id`, `result`, `exit_code`, `error` (bounded excerpt).
 
+### `add`, `rm`
+`job`, `changes` (per argument `path`, `action`), `overlay` (the file written).
+
 ### `home` (no destination configured)
 `{"configured": false, "setup_command": "…", "config_path": "…"}`.
 

@@ -123,6 +123,9 @@ type Job struct {
 	Compression string
 	PreHook     []string
 	PostHook    []string
+	// OverlayPaths are the paths the overlay added (a subset of Paths), so a
+	// removal can tell what the user's own file defines.
+	OverlayPaths []string
 }
 
 // Config is the validated, merged configuration.
