@@ -373,7 +373,7 @@ func TestIntegrationRunListCat(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		return borgBackend{Direct: core.NewDirect(cl, log), cl: cl}, nil
+		return newBorg(cl, s.IndexPath, log), nil
 	}
 	if code := h.run("run", "--name", "e2e-snap", src); code != ExitOK {
 		t.Fatalf("run: %d %s", code, h.err.String())

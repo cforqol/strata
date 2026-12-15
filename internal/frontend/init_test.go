@@ -14,7 +14,6 @@ import (
 	"github.com/cforqol/strata/internal/adapter"
 	"github.com/cforqol/strata/internal/borgtest"
 	"github.com/cforqol/strata/internal/config"
-	"github.com/cforqol/strata/internal/core"
 )
 
 func (f *fakeBackend) InitRepo(_ context.Context, mode string) error {
@@ -159,7 +158,7 @@ func TestIntegrationInitThenUse(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		return borgBackend{Direct: core.NewDirect(cl, log), cl: cl}, nil
+		return newBorg(cl, s.IndexPath, log), nil
 	}
 	repo := filepath.Join(base, "repo")
 	key := filepath.Join(base, "key.txt")

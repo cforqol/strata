@@ -18,6 +18,10 @@ is `borg` (1.2 or newer 1.x).
 | --- | --- |
 | `strata list` | Snapshots, newest first (plain `strata` shows this once configured) |
 | `strata ls [-s SEL] [-l] [-H] [-t [-L N]] [PATH]` | List a folder: short, long, tree |
+| `strata find [-p] [--job J] [--after D] [--before D] [--min-size S] [--max-size S] [--latest\|--deleted] [--all-versions] [-n N] [--no-index] QUERY` | Search names across every snapshot (substring or glob) |
+| `strata history PATH` | Every version of a path, including the snapshot where it vanished |
+| `strata drill [-s SEL] [-n N] [--seed N]` | Restore a size-stratified sample to a temporary place and verify it |
+| `strata index [--status\|--rebuild]` | Inspect or rebuild the search index (it builds itself when needed) |
 | `strata cat [-s SEL] PATH` | Stream a file to standard output |
 | `strata get [-s SEL] PATH DEST` | Copy a file or folder out (never overwrites) |
 | `strata open [-s SEL] PATH` | Extract to a temporary place and open with the desktop handler |

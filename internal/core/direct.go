@@ -89,7 +89,11 @@ func toNode(e adapter.Entry) Node {
 }
 
 func implicitDir(p string) Node {
-	return Node{Path: p, Name: path.Base(p), Kind: KindDir, Implicit: true}
+	n := Node{Path: p, Name: path.Base(p), Kind: KindDir, Implicit: true}
+	if p == "" {
+		n.Name = ""
+	}
+	return n
 }
 
 // errStop ends a walk early once the answer is known.

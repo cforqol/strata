@@ -43,6 +43,23 @@ implies but does not record; it has no `mtime` or `mode`), `depth` (only with `-
 ### `get`
 `snapshot`, `path`, `kind`, `destination`, `warnings`, `exit_code`.
 
+### `find`
+`query`, `hits` (each: `path`, `kind`, `size`, `mtime`, `versions` = distinct (size, mtime) pairs,
+`snapshots`, `newest`, `oldest` (snapshot objects), `deleted`, and with `--all-versions`
+`occurrences` = `[{snapshot, size, mtime}]`), `truncated`, and `coverage`
+(`indexed`, `total`, `unindexed` = names of snapshots the answer does not cover).
+Version collapsing is a display heuristic: equal size and mtime can still be different content.
+
+### `history`
+`path`, `entries` newest first (`snapshot`, `change` = `added`, `modified` or `removed`, absent when
+the version is unchanged from the previous snapshot, `present`, `size`, `mtime`), `unindexed`.
+
+### `index`
+`snapshots`, `indexed`, `unindexed`, `vanished`, `rewritten` (names), `clean`.
+
+### `drill`
+`snapshot`, `checked`, `bytes`, `failures` (`[{path, reason}]`), `ok`. Exit code 3 when `ok` is false.
+
 ### `home` (no destination configured)
 `{"configured": false, "setup_command": "…", "config_path": "…"}`.
 

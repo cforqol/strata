@@ -270,3 +270,11 @@ func TestIntegrationDirectOverRealRepository(t *testing.T) {
 		t.Errorf("missing snapshot: %v", err)
 	}
 }
+
+func TestImplicitRootHasEmptyName(t *testing.T) {
+	src := &fakeSource{entries: map[string][]adapter.Entry{"s1": {file("a", 1)}}}
+	n, err := NewDirect(src, nil).Resolve(context.Background(), "s1", "")
+	if err != nil || n.Name != "" || n.Path != "" || n.Kind != KindDir || !n.Implicit {
+		t.Fatalf("root = %+v, %v", n, err)
+	}
+}

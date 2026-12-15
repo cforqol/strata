@@ -14,6 +14,7 @@ cover:
 	go test -race -coverpkg=./... -coverprofile=coverage.out ./... && go tool cover -func=coverage.out | tail -1
 perf:
 	STRATA_PERF=1 go test -count=1 -run TestPerfTargets -v ./internal/core
+	STRATA_PERF=1 go test -count=1 -run TestPerfSearchAndHistory -v ./internal/index
 bench:
 	go test -run xxx -bench . -benchtime 1x ./internal/core
 vet:

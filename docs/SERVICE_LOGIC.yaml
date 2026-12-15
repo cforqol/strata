@@ -5,7 +5,7 @@ layers:
   adapter: Runs borg via argv (no shell), parses JSON output, validates records, normalizes errors, manages locks.
   core: Virtual filesystem (snapshots, nodes, versions, changes, streams). Direct implementation queries borg each time.
   policy: Jobs, retention, scheduling, wake (not yet implemented; core never imports it).
-  frontend: CLI (list, cat, run in 0.1.0).
+  frontend: CLI (list, cat, run, ls, get, open, init, find, history, drill, index).
 rules:
   - id: LOGIC-001
     rule: Core and adapter never import policy or frontend; enforced by internal/arch.
@@ -19,3 +19,11 @@ rules:
     rule: A stream that ends with a borg error reports the typed error, never a clean EOF.
   - id: LOGIC-006
     rule: Exit codes 0 ok, 1 partial, 2 unreachable, 3 repository, 4 configuration, 5 not found, 130 interrupted.
+  - id: LOGIC-007
+    rule: The index is disposable and never required; core answers from the repository whenever a snapshot is not completely indexed (ADR 0013).
+  - id: LOGIC-008
+    rule: A snapshot is indexed in one transaction and becomes complete last; interrupted indexing leaves nothing behind.
+  - id: LOGIC-009
+    rule: The index is bound to the repository id; another id, a changed schema or an unreadable file rebuilds it.
+  - id: LOGIC-010
+    rule: Snapshots that vanished from the repository are removed from the index; snapshots rewritten under the same name are invalidated.
