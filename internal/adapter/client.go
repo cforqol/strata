@@ -37,6 +37,8 @@ type Config struct {
 	Logger     *slog.Logger  // default: discard
 	Exec       Executor      // default: OSExecutor
 	Sleep      func(context.Context, time.Duration) error
+	Hostname   func() (string, error) // default os.Hostname; for lock-owner checks
+	PIDAlive   func(int) bool         // default signal 0; for lock-owner checks
 }
 
 // Client runs borg against one repository.
@@ -44,6 +46,9 @@ type Client struct {
 	cfg Config
 	log *slog.Logger
 }
+
+func (c *Client) hostname() (string, error) { return c.cfg.Hostname() }
+func (c *Client) alive(pid int) bool        { return c.cfg.PIDAlive(pid) }
 
 // NewClient validates cfg and applies defaults.
 func NewClient(cfg Config) (*Client, error) {
@@ -66,6 +71,12 @@ func NewClient(cfg Config) (*Client, error) {
 	}
 	if cfg.Exec == nil {
 		cfg.Exec = OSExecutor{}
+	}
+	if cfg.Hostname == nil {
+		cfg.Hostname = os.Hostname
+	}
+	if cfg.PIDAlive == nil {
+		cfg.PIDAlive = pidAlive
 	}
 	if cfg.Sleep == nil {
 		cfg.Sleep = sleepCtx

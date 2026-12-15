@@ -19,3 +19,10 @@ Status: accepted
   with bounded exponential backoff.
 - Plan wording gap: "standard SQLite client" and the exact borg range are not specified;
   interpretation recorded here and in ADR 0006 (to come with the index).
+
+## Lock handling (ticket #4)
+Stale locks are cleared only for local repositories, only when every owner in
+`lock.roster` is on this host and its PID is confirmed dead (signal 0), via
+`borg break-lock`. Remote repositories and other hosts' locks are never cleared
+(owner cannot be confirmed). PID reuse can make a dead owner look alive: this
+errs on the safe side (no clear).
