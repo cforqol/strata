@@ -1,0 +1,24 @@
+# build output
+bin/
+dist/
+*.test
+*.out
+coverage.*
+# local env and secrets
+.env
+.envrc.local
+*.key
+*.pem
+*.p12
+*.passphrase
+# local strata state (index, overlay)
+*.sqlite
+*.sqlite-*
+*.db
+# editors and tools
+.idea/
+.vscode/
+.serena/
+.opencode/
+# planning doc, kept local
+plan.md
