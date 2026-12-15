@@ -178,12 +178,7 @@ func (s Selector) cutoff(env Env) time.Time {
 // Pick chooses the snapshot the selector names from snaps (any order).
 func (s Selector) Pick(snaps []Snapshot, env Env) (Snapshot, error) {
 	sorted := append([]Snapshot(nil), snaps...)
-	sort.Slice(sorted, func(i, j int) bool {
-		if !sorted[i].Time.Equal(sorted[j].Time) {
-			return sorted[i].Time.After(sorted[j].Time)
-		}
-		return sorted[i].Name > sorted[j].Name
-	})
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].NewerThan(sorted[j]) })
 	input := s.String()
 	if s.Kind == SelName {
 		for _, sn := range sorted {

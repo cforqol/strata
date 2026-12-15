@@ -45,6 +45,7 @@ func TestIntegrationBrowseAndRestore(t *testing.T) {
 	if code := h.run("run", "--name", "one", src); code != ExitOK {
 		t.Fatalf("run one: %d %s", code, h.err.String())
 	}
+	time.Sleep(1100 * time.Millisecond) // borg timestamps have one-second resolution
 	if err := os.Remove(filepath.Join(dir, "gone.txt")); err != nil {
 		t.Fatal(err)
 	}

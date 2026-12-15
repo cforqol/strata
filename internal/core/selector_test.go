@@ -237,3 +237,12 @@ func TestSelectSnapshot(t *testing.T) {
 		t.Fatal("source error swallowed")
 	}
 }
+
+func TestNewerThanTotalOrder(t *testing.T) {
+	a := snap("a", time.Unix(100, 0))
+	b := snap("b", time.Unix(100, 0))
+	c := snap("c", time.Unix(200, 0))
+	if !c.NewerThan(a) || a.NewerThan(c) || !b.NewerThan(a) || a.NewerThan(b) || a.NewerThan(a) {
+		t.Fatal("ordering is not a strict total order")
+	}
+}

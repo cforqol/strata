@@ -62,12 +62,7 @@ func (d *Direct) Snapshots(ctx context.Context) ([]Snapshot, error) {
 	for i, a := range l.Archives {
 		out[i] = Snapshot{Name: a.Name, ID: a.ID, Time: a.Time}
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if !out[i].Time.Equal(out[j].Time) {
-			return out[i].Time.After(out[j].Time)
-		}
-		return out[i].Name > out[j].Name
-	})
+	sort.Slice(out, func(i, j int) bool { return out[i].NewerThan(out[j]) })
 	d.log.Debug("listed snapshots", "count", len(out))
 	return out, nil
 }

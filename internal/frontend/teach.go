@@ -47,7 +47,7 @@ func (a *App) lookupFailure(ctx context.Context, b Backend, sn core.Snapshot, pa
 	for _, v := range vl.Versions {
 		switch {
 		case v.Snapshot.Name == sn.Name:
-		case v.Snapshot.Time.Before(sn.Time):
+		case sn.NewerThan(v.Snapshot):
 			earlier = append(earlier, v)
 		default:
 			later = append(later, v)

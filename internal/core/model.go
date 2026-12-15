@@ -37,6 +37,17 @@ type Snapshot struct {
 	Time time.Time // UTC
 }
 
+// NewerThan reports whether s was created after o. Borg timestamps have
+// one-second resolution and the repository records no finer order, so ties
+// fall back to the name (borg lists ties in name order); this is the single
+// ordering used everywhere snapshots are sorted or compared.
+func (s Snapshot) NewerThan(o Snapshot) bool {
+	if !s.Time.Equal(o.Time) {
+		return s.Time.After(o.Time)
+	}
+	return s.Name > o.Name
+}
+
 // Node is an entry inside a snapshot. Implicit nodes are directories that the
 // archive does not record explicitly but whose descendants exist (archives
 // created from explicit file arguments); they carry no mtime or mode.
