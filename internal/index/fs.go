@@ -85,10 +85,21 @@ func (f *FS) Snapshots(ctx context.Context) ([]core.Snapshot, error) {
 	}
 	// A background indexer may hold the write lock for minutes: do not make
 	// the user's command wait for housekeeping; it happens on a later run.
-	sctx, cancel := context.WithTimeout(ctx, syncWait)
-	defer cancel()
-	if _, err := f.store.Sync(sctx, snaps); err != nil {
-		f.log.Warn("index sync failed", "err", err)
+	// The driver ignores contexts while waiting for a lock, so the wait is
+	// bounded here; an abandoned sync finishes (or fails) on its own.
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.store.Sync(context.WithoutCancel(ctx), snaps)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			f.log.Warn("index sync failed", "err", err)
+		}
+	case <-time.After(syncWait):
+		f.log.Debug("index busy; sync left for a later run")
+	case <-ctx.Done():
 	}
 	f.mu.Lock()
 	f.known = map[string]core.Snapshot{}

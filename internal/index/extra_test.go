@@ -258,3 +258,27 @@ func TestSizeFilterZeroMeansEmptyOnly(t *testing.T) {
 		t.Fatalf("max-size 0: %+v %v", r.Hits, err)
 	}
 }
+
+func TestSnapshotsDoesNotWaitForBusyIndex(t *testing.T) {
+	ctx := context.Background()
+	f := newFake()
+	s := openStore(t)
+	indexAll(t, s, f)
+	ifs := NewFS(s, core.NewDirect(f, nil), nil)
+	tx, err := s.wdb.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO meta(k,v) VALUES('held','1')`); err != nil {
+		t.Fatal(err)
+	}
+	f.archives = f.archives[1:] // drift: Sync would need the write lock
+	start := time.Now()
+	if _, err := ifs.Snapshots(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > syncWait+time.Second {
+		t.Fatalf("Snapshots waited %v", d)
+	}
+}
