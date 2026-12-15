@@ -18,9 +18,10 @@ const modPrefix = "github.com/cforqol/strata/internal/"
 // forbidden maps a layer to the layers it must not import.
 // Direction: frontend -> policy -> core -> adapter.
 var forbidden = map[string][]string{
-	"core":    {"policy", "frontend"},
-	"adapter": {"core", "policy", "frontend"},
+	"core":    {"policy", "frontend", "config"},
+	"adapter": {"core", "policy", "frontend", "config"},
 	"policy":  {"frontend"},
+	"config":  {"core", "adapter", "policy", "frontend"},
 }
 
 // importsOf returns layer -> imported internal layer -> importing files.

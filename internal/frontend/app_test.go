@@ -16,6 +16,7 @@ import (
 
 	"github.com/cforqol/strata/internal/adapter"
 	"github.com/cforqol/strata/internal/borgtest"
+	"github.com/cforqol/strata/internal/config"
 	"github.com/cforqol/strata/internal/core"
 )
 
@@ -73,6 +74,10 @@ func newHarness(env map[string]string) *harness {
 		Getenv: func(k string) string { return env[k] },
 		Now:    func() time.Time { return epoch },
 		Open:   func(s Settings, _ *slog.Logger) (Backend, error) { h.settings = s; return h.be, nil },
+		LoadConfig: func(p string) (*config.Config, error) {
+			return nil, &config.Error{File: p, Msg: "cannot read configuration: no such file", Err: os.ErrNotExist}
+		},
+		ConfigPath: func() string { return "default-config.toml" },
 	}
 	return h
 }
@@ -108,14 +113,57 @@ func TestVersionHelpAndUnconfigured(t *testing.T) {
 	}
 }
 
+func TestSettingsFromConfigFile(t *testing.T) {
+	h := newHarness(nil)
+	var gotPath string
+	h.app.LoadConfig = func(p string) (*config.Config, error) {
+		gotPath = p
+		return &config.Config{Destination: config.Destination{Host: "nas", User: "u", RepoPath: "/r", PassphraseFile: "/pw"}}, nil
+	}
+	if h.run("list") != ExitOK || gotPath != "default-config.toml" ||
+		h.settings.Repo != "ssh://u@nas/r" || h.settings.PassphraseFile != "/pw" {
+		t.Fatalf("%q %+v", gotPath, h.settings)
+	}
+	h.run("--config", "mine.toml", "list")
+	if gotPath != "mine.toml" {
+		t.Fatalf("explicit --config ignored: %q", gotPath)
+	}
+	h.app.LoadConfig = func(p string) (*config.Config, error) {
+		return &config.Config{Destination: config.Destination{RepoPath: "/r", PassphraseCommand: []string{"pass", "show"}}}, nil
+	}
+	h.run("list")
+	if len(h.settings.PassphraseCommand) != 2 {
+		t.Fatalf("%+v", h.settings)
+	}
+	// An invalid file is a configuration error with its exact location, not "not configured".
+	h.err.Reset()
+	h.app.LoadConfig = func(p string) (*config.Config, error) {
+		return nil, &config.Error{File: p, Line: 7, Msg: "unknown key bogus"}
+	}
+	if code := h.run("list"); code != ExitConfig || !strings.Contains(h.err.String(), "default-config.toml:7: unknown key bogus") {
+		t.Fatalf("%d %q", code, h.err.String())
+	}
+	// An explicit --config that is missing is an error too, never the friendly home view.
+	h.err.Reset()
+	h.app.LoadConfig = func(p string) (*config.Config, error) {
+		return nil, &config.Error{File: p, Msg: "gone", Err: os.ErrNotExist}
+	}
+	if code := h.run("--config", "x.toml"); code != ExitConfig || !strings.Contains(h.err.String(), "x.toml") {
+		t.Fatalf("%d %q", code, h.err.String())
+	}
+	// Flags beat the file.
+	h.app.LoadConfig = func(p string) (*config.Config, error) { t.Fatal("config read despite --repo"); return nil, nil }
+	h.run("--repo", "r", "list")
+}
+
 func TestSettingsFromFlagsAndEnv(t *testing.T) {
 	h := newHarness(map[string]string{"STRATA_REPO": "env-repo", "STRATA_PASSPHRASE_FILE": "env-pw"})
 	h.run("list")
-	if h.settings != (Settings{Repo: "env-repo", PassphraseFile: "env-pw"}) {
+	if h.settings.Repo != "env-repo" || h.settings.PassphraseFile != "env-pw" {
 		t.Fatalf("%+v", h.settings)
 	}
 	h.run("--repo", "flag-repo", "--passphrase-file", "flag-pw", "--verbose", "list")
-	if h.settings != (Settings{Repo: "flag-repo", PassphraseFile: "flag-pw"}) {
+	if h.settings.Repo != "flag-repo" || h.settings.PassphraseFile != "flag-pw" {
 		t.Fatalf("%+v", h.settings)
 	}
 	// No command with a repository configured shows the snapshot list.

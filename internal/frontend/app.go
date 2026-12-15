@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/cforqol/strata/internal/adapter"
+	"github.com/cforqol/strata/internal/config"
 	"github.com/cforqol/strata/internal/core"
 )
 
@@ -37,8 +38,9 @@ const (
 // Settings locate the repository. Until the config loader exists (0.2.0)
 // they come from flags and environment variables holding paths, never secrets.
 type Settings struct {
-	Repo           string
-	PassphraseFile string
+	Repo              string
+	PassphraseFile    string
+	PassphraseCommand []string
 }
 
 // Backend is what the commands need: the core plus snapshot creation.
@@ -54,12 +56,17 @@ type App struct {
 	Now             func() time.Time
 	Loc             *time.Location // zone for date selectors; nil means time.Local
 	Open            func(Settings, *slog.Logger) (Backend, error)
+	LoadConfig      func(path string) (*config.Config, error) // default: config.Load with the process environment
+	ConfigPath      func() string                             // default: the XDG location
 	Version, Commit string
 }
 
 // New returns an App using the process environment and real borg.
 func New(out, errw io.Writer, version, commit string) *App {
-	return &App{Out: out, Err: errw, Getenv: os.Getenv, Now: time.Now, Open: openBorg, Version: version, Commit: commit}
+	return &App{Out: out, Err: errw, Getenv: os.Getenv, Now: time.Now, Open: openBorg,
+		LoadConfig: func(p string) (*config.Config, error) { return config.Load(p, config.DefaultEnv()) },
+		ConfigPath: func() string { return config.DefaultEnv().DefaultConfigPath() },
+		Version:    version, Commit: commit}
 }
 
 type borgBackend struct {
@@ -72,7 +79,7 @@ func (b borgBackend) Create(ctx context.Context, name string, paths []string, o 
 }
 
 func openBorg(s Settings, log *slog.Logger) (Backend, error) {
-	cl, err := adapter.NewClient(adapter.Config{Repo: s.Repo, Passphrase: adapter.Passphrase{File: s.PassphraseFile}, Logger: log})
+	cl, err := adapter.NewClient(adapter.Config{Repo: s.Repo, Passphrase: adapter.Passphrase{File: s.PassphraseFile, Command: s.PassphraseCommand}, Logger: log})
 	if err != nil {
 		return nil, err
 	}
@@ -96,6 +103,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	fs.Usage = func() {}
 	repo := fs.String("repo", a.Getenv("STRATA_REPO"), "")
 	pass := fs.String("passphrase-file", a.Getenv("STRATA_PASSPHRASE_FILE"), "")
+	cfgFlag := fs.String("config", a.Getenv("STRATA_CONFIG"), "")
 	verbose := fs.Bool("verbose", false, "")
 	showVersion := fs.Bool("version", false, "")
 	help := fs.Bool("help", false, "")
@@ -113,10 +121,6 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		return ExitOK
 	}
 	rest := fs.Args()
-	if len(rest) == 0 && *repo == "" {
-		_, _ = fmt.Fprintln(a.Out, "strata: not configured. Run `strata init` to set up, or pass --repo PATH.")
-		return ExitOK
-	}
 	cmd, cargs := "list", []string(nil)
 	if len(rest) > 0 {
 		cmd, cargs = rest[0], rest[1:]
@@ -143,15 +147,43 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		_, _ = fmt.Fprint(a.Err, usage)
 		return ExitConfig
 	}
-	if *repo == "" {
-		a.fail(errors.New("no repository configured: pass --repo or set STRATA_REPO"))
-		return ExitConfig
+	st, code, ok := a.settings(*repo, *pass, *cfgFlag, len(rest) == 0)
+	if !ok {
+		return code
 	}
-	b, err := a.Open(Settings{Repo: *repo, PassphraseFile: *pass}, log)
+	b, err := a.Open(st, log)
 	if err != nil {
 		return a.failCode(err)
 	}
 	return run(ctx, b, cargs)
+}
+
+// settings resolves where the repository is: flags and environment win, then
+// the configuration file. ok=false means code is the exit status to return
+// (including the designed "not configured" screen, plan 7.6).
+func (a *App) settings(repo, pass, cfgFlag string, home bool) (Settings, int, bool) {
+	if repo != "" {
+		return Settings{Repo: repo, PassphraseFile: pass}, 0, true
+	}
+	path, explicit := cfgFlag, cfgFlag != ""
+	if !explicit {
+		path = a.ConfigPath()
+	}
+	cfg, err := a.LoadConfig(path)
+	switch {
+	case err == nil:
+		d := cfg.Destination
+		return Settings{Repo: d.RepoURL(), PassphraseFile: d.PassphraseFile, PassphraseCommand: d.PassphraseCommand}, 0, true
+	case errors.Is(err, os.ErrNotExist) && !explicit:
+		if home {
+			_, _ = fmt.Fprintln(a.Out, "strata: not configured. Run `strata init` to set up, or pass --repo PATH.")
+			return Settings{}, ExitOK, false
+		}
+		a.fail(errors.New("no repository configured: run `strata init`, pass --repo or set STRATA_REPO"))
+		return Settings{}, ExitConfig, false
+	}
+	a.fail(err)
+	return Settings{}, ExitConfig, false
 }
 
 func (a *App) fail(err error) { _, _ = fmt.Fprintln(a.Err, "strata:", err) }
