@@ -212,6 +212,7 @@ func TestShellRewrite(t *testing.T) {
 		{"ls", []string{"-s", "@~3d", "/x"}, []string{"-s", "@~3d", "x"}},
 		{"cat", []string{"a.txt"}, []string{"-s", "snap-1", "docs/a.txt"}},
 		{"get", []string{"a.txt", "../local"}, []string{"-s", "snap-1", "docs/a.txt", "../local"}},
+		{"get", []string{"--", "a.txt", "-dest"}, []string{"-s", "snap-1", "--", "docs/a.txt", "./-dest"}},
 		{"cat", []string{"--", "-weird"}, []string{"-s", "snap-1", "--", "docs/-weird"}},
 		{"cat", []string{"./-s"}, []string{"-s", "snap-1", "docs/-s"}},
 		{"cat", []string{"../-s"}, []string{"-s", "snap-1", "./-s"}},
@@ -401,15 +402,29 @@ func TestCompletionHonoursQuotesAndDropsHostileNames(t *testing.T) {
 	snaps, _ := b.Snapshots(t.Context())
 	s := &shell{a: h.app, b: b, snap: snaps[2], cwd: "docs"} // s-old holds "it's $x.txt"
 	comp := func(line string) ([]string, int) { return s.complete([]rune(line), len([]rune(line))) }
-	if got, start := comp(`cat "it`); !reflect.DeepEqual(got, []string{`"it's $x.txt`}) || start != 4 {
+	if got, start := comp(`cat "it`); !reflect.DeepEqual(got, []string{`"it's $x.txt"`}) || start != 4 {
 		t.Errorf("double-quoted: %q @%d", got, start)
 	}
 	if got, _ := comp(`cat 'it`); len(got) != 0 {
 		t.Errorf("a name holding ' cannot live inside single quotes: %q", got)
 	}
 	s.snap = snaps[0]
-	if got, _ := comp(`cat 'ke`); !reflect.DeepEqual(got, []string{"'keep.txt"}) {
+	if got, _ := comp(`cat 'ke`); !reflect.DeepEqual(got, []string{"'keep.txt'"}) {
 		t.Errorf("single-quoted: %q", got)
+	}
+	// Completing inside quotes yields a line that tokenizes back to the real name.
+	for _, in := range []string{`cat 'ke`, `cat "ke`} {
+		got, start := comp(in)
+		if len(got) != 1 {
+			t.Fatalf("%q: %q", in, got)
+		}
+		words, err := tokenize(string([]rune(in)[:start]) + got[0])
+		if err != nil || len(words) != 2 || words[1] != "keep.txt" {
+			t.Errorf("%q completes to %q which reads back as %q (%v)", in, got[0], words, err)
+		}
+	}
+	if got, _ := comp(`cat "su`); !reflect.DeepEqual(got, []string{`"sub/`}) {
+		t.Errorf("a folder keeps the quote open: %q", got)
 	}
 	// Hostile names never reach the candidate list.
 	if got, _ := comp("cat b"); len(got) != 0 {

@@ -31,7 +31,7 @@ Retrieval
   cat PATH                 print a file
   get PATH DEST            copy a file or folder out (never overwrites)
   open PATH                open a file with the desktop handler
-  find [filters] QUERY     search names in every snapshot
+  find [filters] QUERY     search names in every snapshot (-p paths are absolute, not relative to the folder)
   history PATH             every version of a path
 
   help                     this text
@@ -335,8 +335,11 @@ func (s *shell) rewrite(cmd string, args []string) []string {
 	hasSel := false
 	pos := 0
 	positional := func(w string) {
-		if pos < pathArgs[cmd] {
+		switch {
+		case pos < pathArgs[cmd]:
 			w = pathArg(join(s.cwd, w))
+		case cmd == "get" && strings.HasPrefix(w, "-"):
+			w = "./" + w // the destination is a local path, never a flag
 		}
 		pos++
 		out = append(out, w)
@@ -544,13 +547,22 @@ func requote(raw []string, quote rune) []string {
 			out = append(out, escapeWord(n))
 		case '\'':
 			if !strings.ContainsRune(n, '\'') {
-				out = append(out, "'"+n)
+				out = append(out, closeQuote("'"+n, '\''))
 			}
 		default:
-			out = append(out, "\""+strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(n))
+			out = append(out, closeQuote("\""+strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(n), '"'))
 		}
 	}
 	return out
+}
+
+// closeQuote ends the quote of a completed file name; a folder (ending in "/")
+// keeps it open so the user can keep typing inside.
+func closeQuote(w string, q rune) string {
+	if strings.HasSuffix(w, "/") {
+		return w
+	}
+	return w + string(q)
 }
 
 func hasControl(s string) bool {
