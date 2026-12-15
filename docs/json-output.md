@@ -67,6 +67,16 @@ the version is unchanged from the previous snapshot, `present`, `size`, `mtime`)
 `index`, `record`, each with `status` `ok`, `failed`, `skipped` or `deferred`), `warnings`, `fatal`
 (why the run stopped early, or empty), `exit_code`.
 
+### `verify`
+`tiers`: per tier `tier` (`structure`, `full`, `drill`), `result`, `error`, `duration_seconds`; `exit_code`.
+
+### `diagnose`
+`findings`: per finding `area`, `status` (`ok`, `warn`, `fail`), `detail`, `hint` (the command that helps); `exit_code`.
+
+### `schedule`
+`action` (`install`, `show`, `remove`) with `units`, `enabled`, `calendar`, `random_delay_seconds`,
+`min_battery`, `installed`, `persistent`, `battery_condition`, `removed`.
+
 ### `status`
 `jobs`: per job `job`, `last_attempt`, `last_success`, `duration_seconds`, `bytes`, `snapshot_name`,
 `snapshot_id`, `result`, `exit_code`, `error` (bounded excerpt).

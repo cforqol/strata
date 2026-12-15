@@ -188,7 +188,9 @@ func (a *App) runJobs(ctx context.Context, b Backend, names string) int {
 	if err != nil {
 		return a.failCode(err)
 	}
-	return a.printRun(rep)
+	code := a.printRun(rep)
+	a.deliver(ctx, cfg, policy.FromReport(rep, a.Now()))
+	return code
 }
 
 func whereOf(d config.Destination) string {

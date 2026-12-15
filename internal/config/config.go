@@ -105,6 +105,15 @@ type Index struct {
 	AutoUpdate bool
 }
 
+// Notify configures the optional notification channels (plan 17). The
+// journal always receives them.
+type Notify struct {
+	Desktop bool
+	// Webhook is an https address that receives a JSON message; it may hold a
+	// secret token and is never printed.
+	Webhook string
+}
+
 // Job is a named set of paths to protect (plan 8.1).
 type Job struct {
 	Name        string
@@ -120,6 +129,7 @@ type Job struct {
 type Config struct {
 	Destination Destination
 	Index       Index
+	Notify      Notify
 	Jobs        []Job
 	Source      string // path of the main file
 }
@@ -156,6 +166,11 @@ func (e Env) OverlayPath() string {
 // DefaultIndexPath is the standard state directory location of the index.
 func (e Env) DefaultIndexPath() string {
 	return filepath.Join(e.dir("XDG_STATE_HOME", ".local/state"), "strata", "index.sqlite")
+}
+
+// UnitDir is where systemd user units live.
+func (e Env) UnitDir() string {
+	return filepath.Join(e.dir("XDG_CONFIG_HOME", ".config"), "systemd", "user")
 }
 
 // DefaultStatePath is the run record (plan 8.6).

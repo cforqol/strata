@@ -17,6 +17,9 @@ is `borg` (1.2 or newer 1.x).
 | Command | What it does |
 | --- | --- |
 | `strata list` | Snapshots, newest first (plain `strata` shows this once configured) |
+| `strata schedule install` | Install systemd timers for runs and verification (persistent, idle priority, randomized delay, battery aware) |
+| `strata verify --due` | Weekly structure check, monthly full verification, weekly restore drill |
+| `strata diagnose` | Read-only health check, with the command that fixes each finding |
 | `strata shell` | Interactive session: prompt with snapshot and folder, `cd`, `ls`, `snap`, `older`/`newer`, `cat`, `get`, `find`, Tab completion |
 | `strata run [--job A,B]` | Run the configured jobs: snapshot, retention, compact, verify, index, record |
 | `strata status` | Last attempt and last success of every job |

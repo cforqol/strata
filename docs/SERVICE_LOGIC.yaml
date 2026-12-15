@@ -39,3 +39,9 @@ rules:
     rule: The shell resolves paths lexically and never leaves the snapshot; its input is tokenized as data and never expanded or executed.
   - id: LOGIC-016
     rule: The terminal is in raw mode only while a line is edited and is always restored.
+  - id: LOGIC-017
+    rule: Scheduled runs are persistent systemd timers at idle priority with a positive random delay and a battery condition; changing the schedule never rewrites the configuration.
+  - id: LOGIC-018
+    rule: Success is silent; unreachable alerts at most once per 6 hours and verification failure once per day, while the journal records every occurrence; webhook addresses are never printed.
+  - id: LOGIC-019
+    rule: A verification tier that fails counts as run and is notified on the daily throttle; it does not stop the other tiers.

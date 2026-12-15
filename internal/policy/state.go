@@ -41,6 +41,10 @@ type JobState struct {
 type State struct {
 	Version int                 `json:"version"`
 	Jobs    map[string]JobState `json:"jobs"`
+	// Notified remembers when each throttled event was last delivered (plan 17).
+	Notified map[string]time.Time `json:"notified,omitempty"`
+	// Verify remembers the verification tiers (plan 16).
+	Verify map[string]VerifyState `json:"verify,omitempty"`
 }
 
 // ErrCorruptState means the file could not be read; the returned State is
@@ -127,6 +131,41 @@ func (s StateStore) Save(st State) error {
 		return err
 	}
 	return nil
+}
+
+// Update applies fn to the freshest record under an exclusive lock and saves
+// it, so concurrent writers (a run, a verification, a notification) change
+// only their own keys and never overwrite each other with a stale copy.
+func (s StateStore) Update(fn func(*State)) error {
+	unlock, err := lockWait(s.Path+".lock", 10*time.Second)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	st, _ := s.Load() // a corrupt record heals by being rewritten
+	if st.Jobs == nil {
+		st.Jobs = map[string]JobState{}
+	}
+	fn(&st)
+	return s.Save(st)
+}
+
+// lockWait takes the exclusive lock at path, polling until the deadline.
+func lockWait(path string, d time.Duration) (func(), error) {
+	deadline := time.Now().Add(d)
+	for {
+		unlock, ok, err := FileLock(path)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			return unlock, nil
+		}
+		if time.Now().After(deadline) {
+			return nil, errors.New("the run record is busy")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // Sorted returns the job records by name.
