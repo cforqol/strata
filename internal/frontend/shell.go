@@ -8,9 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/signal"
 	"path"
 	"sort"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/cforqol/strata/internal/core"
 )
@@ -45,6 +49,8 @@ type shell struct {
 	snap core.Snapshot
 	cwd  string // normalized, "" is the top
 	prev string
+	// failed is the exit status of the last command that failed (0 if none).
+	failed int
 }
 
 // tokenize splits a command line the way a user expects: whitespace
@@ -128,6 +134,18 @@ func join(dir, p string) string {
 	return strings.Join(parts, "/")
 }
 
+// pathArg makes a resolved path safe to hand to a command's flag parser: a
+// name that begins with "-" must not be mistaken for a flag, and the top is ".".
+func pathArg(p string) string {
+	switch {
+	case p == "":
+		return "."
+	case strings.HasPrefix(p, "-"):
+		return "./" + p
+	}
+	return p
+}
+
 // location is "/docs/sub" for display.
 func location(p string) string { return "/" + p }
 
@@ -181,29 +199,42 @@ func (s *shell) script(ctx context.Context, in io.Reader) int {
 			break
 		}
 	}
-	return ExitOK
+	if err := sc.Err(); err != nil {
+		s.fail(fmt.Errorf("reading commands: %w", err))
+		return ExitConfig
+	}
+	// A script reports failure like any other program: the status of the last
+	// command that failed.
+	return s.failed
 }
 
 // interactive runs the editor on a terminal. Raw mode is on only while a line
 // is being edited, so command output keeps ordinary newline handling.
 func (s *shell) interactive(ctx context.Context, in io.Reader, rawOn func() (restore func())) int {
+	// Ctrl-C while a command runs cancels that command, not the session; at the
+	// prompt the terminal is raw, so it arrives as a key.
+	signal.Ignore(os.Interrupt)
+	defer signal.Reset(os.Interrupt)
 	ed := &lineEditor{in: bufio.NewReader(in), out: s.a.Out, complete: s.complete}
 	_, _ = fmt.Fprintln(s.a.Out, "strata shell: type help for commands, Tab to complete, Ctrl-D to leave.")
 	for {
 		if ctx.Err() != nil {
 			return ExitInterrupted
 		}
-		ed.prompt, ed.promptWidth = s.promptText(s.a.style())
-		restore := rawOn()
-		line, err := ed.readLine()
-		restore()
+		st := s.a.style()
+		ed.prompt, ed.promptWidth = s.promptText(st)
+		ed.cols = st.width
+		if w := winWidth(in); w >= 20 {
+			ed.cols = w // the real size, re-read for every line so a resize is honoured
+		}
+		line, err := s.readRaw(ed, rawOn)
 		switch {
 		case errors.Is(err, io.EOF):
 			return ExitOK
 		case errors.Is(err, errInterrupt):
 			continue
 		case err != nil:
-			return s.a.failCode(err)
+			return s.failCode(err)
 		}
 		if s.exec(ctx, line) {
 			return ExitOK
@@ -211,11 +242,47 @@ func (s *shell) interactive(ctx context.Context, in io.Reader, rawOn func() (res
 	}
 }
 
+func (s *shell) note(code int) {
+	if code != ExitOK {
+		s.failed = code
+	}
+}
+
+func (s *shell) fail(err error) {
+	s.failed = ExitConfig
+	s.a.fail(err)
+}
+
+func (s *shell) failCode(err error) int {
+	code := s.a.failCode(err)
+	s.note(code)
+	return code
+}
+
+func (s *shell) lookup(ctx context.Context, b Backend, sn core.Snapshot, p string, err error) {
+	s.note(s.a.lookupFailure(ctx, b, sn, p, err))
+}
+
+// readRaw edits one line with the terminal in raw mode, restoring it on every
+// path including a panic.
+func (s *shell) readRaw(ed *lineEditor, rawOn func() func()) (string, error) {
+	restore := rawOn()
+	defer restore()
+	return ed.readLine()
+}
+
 // exec runs one command line and reports whether the session should end.
-func (s *shell) exec(ctx context.Context, line string) (quit bool) {
+// Ctrl-C during a command cancels that command only, not the session.
+func (s *shell) exec(parent context.Context, line string) (quit bool) {
+	ctx, stop := signal.NotifyContext(parent, os.Interrupt)
+	defer stop()
+	return s.run(ctx, line)
+}
+
+func (s *shell) run(ctx context.Context, line string) (quit bool) {
 	words, err := tokenize(line)
 	if err != nil {
-		s.a.fail(err)
+		s.fail(err)
 		return false
 	}
 	if len(words) == 0 || strings.HasPrefix(words[0], "#") {
@@ -236,21 +303,21 @@ func (s *shell) exec(ctx context.Context, line string) (quit bool) {
 	case "older", "newer":
 		s.step(ctx, cmd == "older")
 	case "snaps", "list":
-		s.a.list(ctx, s.b, nil)
+		s.note(s.a.list(ctx, s.b, nil))
 	case "ls":
-		s.a.ls(ctx, s.b, s.rewrite(cmd, args))
+		s.note(s.a.ls(ctx, s.b, s.rewrite(cmd, args)))
 	case "cat":
-		s.a.cat(ctx, s.b, s.rewrite(cmd, args))
+		s.note(s.a.cat(ctx, s.b, s.rewrite(cmd, args)))
 	case "get":
-		s.a.get(ctx, s.b, s.rewrite(cmd, args))
+		s.note(s.a.get(ctx, s.b, s.rewrite(cmd, args)))
 	case "open":
-		s.a.openCmd(ctx, s.b, s.rewrite(cmd, args))
+		s.note(s.a.openCmd(ctx, s.b, s.rewrite(cmd, args)))
 	case "find":
-		s.a.findCmd(ctx, s.b, args)
+		s.note(s.a.findCmd(ctx, s.b, args))
 	case "history":
-		s.a.historyCmd(ctx, s.b, s.rewrite(cmd, args))
+		s.note(s.a.historyCmd(ctx, s.b, s.rewrite(cmd, args)))
 	default:
-		s.a.fail(fmt.Errorf("unknown command %q (try help)", cmd))
+		s.fail(fmt.Errorf("unknown command %q (try help)", cmd))
 	}
 	return false
 }
@@ -267,11 +334,21 @@ func (s *shell) rewrite(cmd string, args []string) []string {
 	var out []string
 	hasSel := false
 	pos := 0
+	positional := func(w string) {
+		if pos < pathArgs[cmd] {
+			w = pathArg(join(s.cwd, w))
+		}
+		pos++
+		out = append(out, w)
+	}
 	for i := 0; i < len(args); i++ {
 		w := args[i]
 		switch {
 		case w == "--":
-			out = append(out, args[i:]...)
+			out = append(out, "--")
+			for _, rest := range args[i+1:] {
+				positional(rest)
+			}
 			i = len(args)
 		case strings.HasPrefix(w, "-") && w != "-":
 			if w == "-s" {
@@ -283,15 +360,11 @@ func (s *shell) rewrite(cmd string, args []string) []string {
 				out = append(out, args[i])
 			}
 		default:
-			if pos < pathArgs[cmd] {
-				w = join(s.cwd, w)
-			}
-			pos++
-			out = append(out, w)
+			positional(w)
 		}
 	}
-	if cmd == "ls" && pos == 0 {
-		out = append(out, s.cwd)
+	if cmd == "ls" && pos == 0 && s.cwd != "" {
+		out = append(out, pathArg(s.cwd))
 	}
 	if !hasSel && cmd != "history" {
 		out = append([]string{"-s", s.snap.Name}, out...)
@@ -301,7 +374,7 @@ func (s *shell) rewrite(cmd string, args []string) []string {
 
 func (s *shell) cd(ctx context.Context, args []string) {
 	if len(args) > 1 {
-		s.a.fail(errors.New("usage: cd [PATH]"))
+		s.fail(errors.New("usage: cd [PATH]"))
 		return
 	}
 	target := ""
@@ -314,11 +387,11 @@ func (s *shell) cd(ctx context.Context, args []string) {
 	}
 	n, err := s.b.Resolve(ctx, s.snap.Name, target)
 	if err != nil {
-		s.a.lookupFailure(ctx, s.b, s.snap, target, err)
+		s.lookup(ctx, s.b, s.snap, target, err)
 		return
 	}
 	if n.Kind != core.KindDir {
-		s.a.failCode(&core.PathError{Snapshot: s.snap.Name, Path: n.Path, Err: core.ErrNotDir})
+		s.failCode(&core.PathError{Snapshot: s.snap.Name, Path: n.Path, Err: core.ErrNotDir})
 		return
 	}
 	s.prev, s.cwd = s.cwd, n.Path
@@ -332,12 +405,12 @@ func (s *shell) switchSnap(ctx context.Context, args []string) {
 		return
 	}
 	if len(args) > 1 {
-		s.a.fail(errors.New("usage: snap [SELECTOR]"))
+		s.fail(errors.New("usage: snap [SELECTOR]"))
 		return
 	}
 	sn, err := core.SelectSnapshot(ctx, s.b, args[0], s.a.selectorEnv())
 	if err != nil {
-		s.a.failCode(err)
+		s.failCode(err)
 		return
 	}
 	s.moveTo(ctx, sn)
@@ -366,7 +439,7 @@ func (s *shell) moveTo(ctx context.Context, sn core.Snapshot) {
 func (s *shell) step(ctx context.Context, older bool) {
 	snaps, err := s.b.Snapshots(ctx) // newest first
 	if err != nil {
-		s.a.failCode(err)
+		s.failCode(err)
 		return
 	}
 	idx := -1
@@ -390,51 +463,115 @@ func (s *shell) step(ctx context.Context, older bool) {
 	s.moveTo(ctx, snaps[next])
 }
 
-// complete implements Tab completion for the editor.
-func (s *shell) complete(line []rune, pos int) ([]string, int) {
-	ctx := context.Background()
-	text := string(line[:pos])
-	// Find the start of the current word (unescaped space ends a word).
-	start := 0
+// wordAt finds the word being typed at the end of text, honouring quotes and
+// backslashes exactly as tokenize does. It returns the rune index where the
+// word starts, the quote character it is inside (0 if none) and the word's
+// text with quoting removed.
+func wordAt(text string) (start int, quote rune, raw string) {
+	rs := []rune(text)
+	var cur strings.Builder
 	esc := false
-	for i, r := range []rune(text) {
+	for i, r := range rs {
 		switch {
 		case esc:
+			cur.WriteRune(r)
 			esc = false
+		case quote != 0:
+			switch {
+			case r == quote:
+				quote = 0
+			case r == '\\' && quote == '"':
+				esc = true
+			default:
+				cur.WriteRune(r)
+			}
 		case r == '\\':
 			esc = true
+		case r == '\'' || r == '"':
+			quote = r
 		case r == ' ' || r == '\t':
 			start = i + 1
+			cur.Reset()
+		default:
+			cur.WriteRune(r)
 		}
 	}
-	prefix := string([]rune(text)[start:])
+	return start, quote, cur.String()
+}
+
+// complete implements Tab completion for the editor.
+func (s *shell) complete(line []rune, pos int) ([]string, int) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	text := string(line[:pos])
+	start, quote, prefix := wordAt(text)
 	words, _ := tokenize(strings.TrimSpace(string([]rune(text)[:start])))
 	if len(words) == 0 {
 		return matches(prefix, []string{"cat", "cd", "exit", "find", "get", "help", "history", "ls", "newer", "older", "open", "pwd", "snap", "snaps"}), start
 	}
 	cmd := words[0]
+	quoteWord := func(c []string) []string { return requote(c, quote) }
 	if strings.HasPrefix(prefix, "-") {
 		return matches(prefix, flagsOf(cmd)), start
 	}
 	switch cmd {
 	case "snap", "at":
-		return s.snapshotCandidates(ctx, prefix), start
+		return quoteWord(s.snapshotCandidates(ctx, prefix)), start
 	case "cd":
-		return s.pathCandidates(ctx, prefix, true), start
+		return quoteWord(s.pathCandidates(ctx, prefix, true)), start
 	case "ls", "cat", "get", "open", "history":
 		// get's second argument is a local destination: nothing to complete.
-		if cmd == "get" && positionals(words[1:]) >= 1 {
+		if cmd == "get" && positionals(words[1:], valueFlags[cmd]) >= 1 {
 			return nil, start
 		}
-		return s.pathCandidates(ctx, prefix, false), start
+		return quoteWord(s.pathCandidates(ctx, prefix, false)), start
 	}
 	return nil, start
 }
 
-func positionals(args []string) int {
+// requote turns raw candidate names into words that tokenize back to them:
+// inside a quote the name is kept as is (and the quote re-opened); outside,
+// special characters are backslash-escaped. Names that cannot be expressed
+// safely (control characters, or a single quote inside single quotes) are dropped.
+func requote(raw []string, quote rune) []string {
+	var out []string
+	for _, n := range raw {
+		if hasControl(n) {
+			continue
+		}
+		switch quote {
+		case 0:
+			out = append(out, escapeWord(n))
+		case '\'':
+			if !strings.ContainsRune(n, '\'') {
+				out = append(out, "'"+n)
+			}
+		default:
+			out = append(out, "\""+strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(n))
+		}
+	}
+	return out
+}
+
+func hasControl(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || r == utf8.RuneError {
+			return true
+		}
+	}
+	return false
+}
+
+// positionals counts the non-flag words, skipping the values of flags that take one.
+func positionals(args []string, valued map[string]bool) int {
 	n := 0
-	for _, w := range args {
-		if !strings.HasPrefix(w, "-") {
+	for i := 0; i < len(args); i++ {
+		switch w := args[i]; {
+		case strings.HasPrefix(w, "-") && w != "-":
+			if valued[w] {
+				i++
+			}
+		default:
 			n++
 		}
 	}
@@ -469,7 +606,7 @@ func (s *shell) snapshotCandidates(ctx context.Context, prefix string) []string 
 	}
 	for _, sn := range snaps {
 		if strings.HasPrefix(sn.Name, prefix) {
-			out = append(out, escapeWord(sn.Name))
+			out = append(out, sn.Name)
 		}
 	}
 	sort.Strings(out)
@@ -477,8 +614,7 @@ func (s *shell) snapshotCandidates(ctx context.Context, prefix string) []string 
 }
 
 // pathCandidates completes a (possibly partial, possibly escaped) path word.
-func (s *shell) pathCandidates(ctx context.Context, word string, dirsOnly bool) []string {
-	raw := unescapeWord(word)
+func (s *shell) pathCandidates(ctx context.Context, raw string, dirsOnly bool) []string {
 	dirPart, base := "", raw
 	if i := strings.LastIndexByte(raw, '/'); i >= 0 {
 		dirPart, base = raw[:i+1], raw[i+1:]
@@ -504,7 +640,7 @@ func (s *shell) pathCandidates(ctx context.Context, word string, dirsOnly bool) 
 		if isDir {
 			c += "/"
 		}
-		out = append(out, escapeWord(c))
+		out = append(out, c)
 	}
 	sort.Strings(out)
 	return out
@@ -518,20 +654,6 @@ func escapeWord(s string) string {
 		case ' ', '\t', '\'', '"', '\\':
 			b.WriteByte('\\')
 		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
-
-func unescapeWord(s string) string {
-	var b strings.Builder
-	esc := false
-	for _, r := range s {
-		if !esc && r == '\\' {
-			esc = true
-			continue
-		}
-		esc = false
 		b.WriteRune(r)
 	}
 	return b.String()

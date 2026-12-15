@@ -9,6 +9,7 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -26,8 +27,11 @@ type lineEditor struct {
 	out         io.Writer
 	prompt      string // may contain colour codes
 	promptWidth int    // visible columns of prompt
+	cols        int    // terminal width; 0 means 80
 	history     []string
 	complete    completeFunc
+
+	row int // screen row (0-based, relative to the prompt's first row) the cursor is on
 }
 
 const (
@@ -46,6 +50,68 @@ const (
 	keyEsc   = 27
 )
 
+// runeWidth is the number of terminal columns r occupies: 0 for combining
+// marks, 2 for East Asian wide and fullwidth characters and emoji, else 1.
+func runeWidth(r rune) int {
+	switch {
+	case r == 0 || unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Me, r) || r == 0x200b:
+		return 0
+	case r >= 0x1100 && r <= 0x115f, r >= 0x2e80 && r <= 0xa4cf, r >= 0xac00 && r <= 0xd7a3,
+		r >= 0xf900 && r <= 0xfaff, r >= 0xfe30 && r <= 0xfe6f, r >= 0xff00 && r <= 0xff60,
+		r >= 0xffe0 && r <= 0xffe6, r >= 0x1f300 && r <= 0x1f64f, r >= 0x1f900 && r <= 0x1f9ff,
+		r >= 0x20000 && r <= 0x3fffd:
+		return 2
+	}
+	return 1
+}
+
+func textWidth(rs []rune) int {
+	w := 0
+	for _, r := range rs {
+		w += runeWidth(r)
+	}
+	return w
+}
+
+// redraw repaints the prompt and the line and puts the cursor at pos. It
+// copes with lines that wrap over several terminal rows and with wide
+// characters.
+func (e *lineEditor) redraw(line []rune, pos int) {
+	cols := e.cols
+	if cols < 10 {
+		cols = 80
+	}
+	var b strings.Builder
+	if e.row > 0 {
+		fmt.Fprintf(&b, "\x1b[%dA", e.row)
+	}
+	b.WriteString("\r\x1b[J")
+	b.WriteString(e.prompt)
+	b.WriteString(string(line))
+	endW := e.promptWidth + textWidth(line)
+	if endW > 0 && endW%cols == 0 {
+		b.WriteString(" \r") // a line that exactly fills the row must wrap explicitly
+	}
+	curW := e.promptWidth + textWidth(line[:pos])
+	endRow, curRow, curCol := endW/cols, curW/cols, curW%cols
+	if up := endRow - curRow; up > 0 {
+		fmt.Fprintf(&b, "\x1b[%dA", up)
+	}
+	b.WriteString("\r")
+	if curCol > 0 {
+		fmt.Fprintf(&b, "\x1b[%dC", curCol)
+	}
+	e.row = curRow
+	_, _ = io.WriteString(e.out, b.String())
+}
+
+// finish moves below the edited line so output starts on a fresh row.
+func (e *lineEditor) finish(line []rune, extra string) {
+	e.redraw(line, len(line))
+	_, _ = fmt.Fprint(e.out, extra+"\r\n")
+	e.row = 0
+}
+
 // readLine reads one line. io.EOF means Ctrl-D on an empty line.
 func (e *lineEditor) readLine() (string, error) {
 	var line []rune
@@ -53,18 +119,14 @@ func (e *lineEditor) readLine() (string, error) {
 	histIdx := len(e.history)
 	var saved string
 	tabbed := false
-	redraw := func() {
-		_, _ = fmt.Fprintf(e.out, "\r%s%s\x1b[K", e.prompt, string(line))
-		if back := len(line) - pos; back > 0 {
-			_, _ = fmt.Fprintf(e.out, "\x1b[%dD", back)
-		}
-	}
+	e.row = 0
+	redraw := func() { e.redraw(line, pos) }
 	redraw()
 	for {
 		r, _, err := e.in.ReadRune()
 		if err != nil {
 			if len(line) > 0 {
-				_, _ = fmt.Fprint(e.out, "\r\n")
+				e.finish(line, "")
 				return string(line), nil
 			}
 			return "", err
@@ -74,18 +136,18 @@ func (e *lineEditor) readLine() (string, error) {
 		}
 		switch {
 		case r == keyEnter || r == keyNL:
-			_, _ = fmt.Fprint(e.out, "\r\n")
+			e.finish(line, "")
 			s := string(line)
 			if strings.TrimSpace(s) != "" && (len(e.history) == 0 || e.history[len(e.history)-1] != s) {
 				e.history = append(e.history, s)
 			}
 			return s, nil
 		case r == keyCtrlC:
-			_, _ = fmt.Fprint(e.out, "^C\r\n")
+			e.finish(line, "^C")
 			return "", errInterrupt
 		case r == keyCtrlD:
 			if len(line) == 0 {
-				_, _ = fmt.Fprint(e.out, "\r\n")
+				e.finish(line, "")
 				return "", io.EOF
 			}
 			if pos < len(line) { // delete under cursor
@@ -112,6 +174,7 @@ func (e *lineEditor) readLine() (string, error) {
 			redraw()
 		case r == keyCtrlL:
 			_, _ = fmt.Fprint(e.out, "\x1b[H\x1b[2J")
+			e.row = 0
 			redraw()
 		case r == keyEsc:
 			switch e.escape() {
@@ -159,12 +222,14 @@ func (e *lineEditor) readLine() (string, error) {
 				}
 			}
 		case r == keyTab:
-			var rd bool
-			line, pos, tabbed, rd = e.tab(line, pos, tabbed)
-			if rd {
-				redraw()
+			var show []string
+			line, pos, tabbed, show = e.tab(line, pos, tabbed)
+			if show != nil {
+				e.finish(line, "")
+				e.printCandidates(show)
 			}
-		case r >= 0x20 && r != utf8.RuneError:
+			redraw()
+		case r >= 0x20 && r != 0x7f && (r < 0x80 || r > 0x9f) && r != utf8.RuneError:
 			line = append(line, 0)
 			copy(line[pos+1:], line[pos:])
 			line[pos] = r
@@ -214,15 +279,15 @@ func (e *lineEditor) escape() string {
 }
 
 // tab completes at the cursor: a single candidate is inserted, several
-// extend to their common prefix, and a second Tab lists them.
-func (e *lineEditor) tab(line []rune, pos int, again bool) (newLine []rune, newPos int, tabbed, redraw bool) {
+// extend to their common prefix, and a second Tab returns them to be listed.
+func (e *lineEditor) tab(line []rune, pos int, again bool) (newLine []rune, newPos int, tabbed bool, show []string) {
 	if e.complete == nil {
-		return line, pos, false, false
+		return line, pos, false, nil
 	}
 	cands, start := e.complete(line, pos)
 	if len(cands) == 0 {
 		_, _ = fmt.Fprint(e.out, "\a")
-		return line, pos, false, false
+		return line, pos, false, nil
 	}
 	typed := string(line[start:pos])
 	insert := commonPrefix(cands)
@@ -231,26 +296,30 @@ func (e *lineEditor) tab(line []rune, pos int, again bool) (newLine []rune, newP
 	}
 	if len([]rune(insert)) > len([]rune(typed)) {
 		line, pos = splice(line, start, pos, []rune(insert)), start+len([]rune(insert))
-		return line, pos, len(cands) > 1, true
+		return line, pos, len(cands) > 1, nil
 	}
 	if again && len(cands) > 1 {
-		sort.Strings(cands)
-		_, _ = fmt.Fprint(e.out, "\r\n")
-		for i, c := range cands {
-			if i > 0 {
-				sep := "  "
-				if i%4 == 0 {
-					sep = "\r\n"
-				}
-				_, _ = fmt.Fprint(e.out, sep)
-			}
-			_, _ = fmt.Fprintf(e.out, "%-24s", c)
-		}
-		_, _ = fmt.Fprint(e.out, "\r\n")
-		return line, pos, false, true
+		return line, pos, false, cands
 	}
 	_, _ = fmt.Fprint(e.out, "\a")
-	return line, pos, len(cands) > 1, false
+	return line, pos, len(cands) > 1, nil
+}
+
+// printCandidates lists completions in columns.
+func (e *lineEditor) printCandidates(cands []string) {
+	sort.Strings(cands)
+	for i, c := range cands {
+		if i > 0 {
+			sep := "  "
+			if i%4 == 0 {
+				sep = "\r\n"
+			}
+			_, _ = fmt.Fprint(e.out, sep)
+		}
+		_, _ = fmt.Fprintf(e.out, "%-24s", c)
+	}
+	_, _ = fmt.Fprint(e.out, "\r\n")
+	e.row = 0
 }
 
 func splice(line []rune, from, to int, with []rune) []rune {

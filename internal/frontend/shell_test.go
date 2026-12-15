@@ -139,7 +139,7 @@ func TestShellErrorsDoNotEndTheSession(t *testing.T) {
 		"exit",
 		"ls should-not-run",
 	}, "\n"))
-	if code != ExitOK {
+	if code != ExitConfig { // a script reports the status of its last failing command
 		t.Fatalf("exit %d", code)
 	}
 	for _, want := range []string{`unknown command "frobnicate"`, "unterminated", "not a directory", "usage: cd"} {
@@ -156,7 +156,7 @@ func TestShellGetAndHistoryAndFind(t *testing.T) {
 	h, mb := memHarness(t)
 	dest := t.TempDir()
 	h.app.In = strings.NewReader("cd docs\nget keep.txt " + dest + "\nhistory keep.txt\nfind nothing-here\n")
-	if code := h.run("shell"); code != ExitOK {
+	if code := h.run("shell"); code != ExitRepo { // history and find fail without an index: the script says so
 		t.Fatal(code, h.err.String())
 	}
 	if len(mb.restores) != 1 || mb.restores[0] != "s-new:docs/keep.txt" {
@@ -208,11 +208,14 @@ func TestShellRewrite(t *testing.T) {
 	}{
 		{"ls", nil, []string{"-s", "snap-1", "docs"}},
 		{"ls", []string{"-l", "sub"}, []string{"-s", "snap-1", "-l", "docs/sub"}},
-		{"ls", []string{"-t", "-L", "2", ".."}, []string{"-s", "snap-1", "-t", "-L", "2", ""}},
+		{"ls", []string{"-t", "-L", "2", ".."}, []string{"-s", "snap-1", "-t", "-L", "2", "."}},
 		{"ls", []string{"-s", "@~3d", "/x"}, []string{"-s", "@~3d", "x"}},
 		{"cat", []string{"a.txt"}, []string{"-s", "snap-1", "docs/a.txt"}},
 		{"get", []string{"a.txt", "../local"}, []string{"-s", "snap-1", "docs/a.txt", "../local"}},
-		{"cat", []string{"--", "-weird"}, []string{"-s", "snap-1", "--", "-weird"}},
+		{"cat", []string{"--", "-weird"}, []string{"-s", "snap-1", "--", "docs/-weird"}},
+		{"cat", []string{"./-s"}, []string{"-s", "snap-1", "docs/-s"}},
+		{"cat", []string{"../-s"}, []string{"-s", "snap-1", "./-s"}},
+		{"ls", []string{"/-x"}, []string{"-s", "snap-1", "./-x"}},
 		{"history", []string{"a.txt"}, []string{"docs/a.txt"}},
 	} {
 		if got := s.rewrite(tc.cmd, tc.args); !reflect.DeepEqual(got, tc.want) {
@@ -236,7 +239,7 @@ func TestCompletion(t *testing.T) {
 		{"s", []string{"snap", "snaps"}, 0},
 		{"cd ", []string{"sub/"}, 3},
 		{"cd s", []string{"sub/"}, 3},
-		{"cat ", []string{"bad\x1bname", "hard", "keep.txt", "link", "sub/"}, 4},
+		{"cat ", []string{"hard", "keep.txt", "link", "sub/"}, 4},
 		{"cat k", []string{"keep.txt"}, 4},
 		{"ls sub/", []string{"sub/deep.txt"}, 3},
 		{"cat sub/d", []string{"sub/deep.txt"}, 4},
@@ -389,5 +392,64 @@ func TestShellInteractiveUsesEditorAndRawModeAroundEachLine(t *testing.T) {
 	h2.app.In = strings.NewReader("pwd\n")
 	if code := h2.run("shell"); code != ExitOK || strings.Contains(h2.out.String(), "strata shell:") || !strings.Contains(h2.out.String(), "snapshot s-new") {
 		t.Errorf("fallback: %d %q", code, h2.out.String())
+	}
+}
+
+func TestCompletionHonoursQuotesAndDropsHostileNames(t *testing.T) {
+	h, _ := memHarness(t)
+	b, _ := h.app.Open(Settings{}, nil)
+	snaps, _ := b.Snapshots(t.Context())
+	s := &shell{a: h.app, b: b, snap: snaps[2], cwd: "docs"} // s-old holds "it's $x.txt"
+	comp := func(line string) ([]string, int) { return s.complete([]rune(line), len([]rune(line))) }
+	if got, start := comp(`cat "it`); !reflect.DeepEqual(got, []string{`"it's $x.txt`}) || start != 4 {
+		t.Errorf("double-quoted: %q @%d", got, start)
+	}
+	if got, _ := comp(`cat 'it`); len(got) != 0 {
+		t.Errorf("a name holding ' cannot live inside single quotes: %q", got)
+	}
+	s.snap = snaps[0]
+	if got, _ := comp(`cat 'ke`); !reflect.DeepEqual(got, []string{"'keep.txt"}) {
+		t.Errorf("single-quoted: %q", got)
+	}
+	// Hostile names never reach the candidate list.
+	if got, _ := comp("cat b"); len(got) != 0 {
+		t.Errorf("control characters must not be offered: %q", got)
+	}
+	if got := sanitizeName("a\u009bb\x1bc"); got != "a?b?c" {
+		t.Errorf("C1 controls must be neutralized: %q", got)
+	}
+	// Snapshot names with spaces complete against the unescaped prefix.
+	if start, q, raw := wordAt(`cat "my f`); start != 4 || q != '"' || raw != "my f" {
+		t.Errorf("wordAt: %d %q %q", start, q, raw)
+	}
+	if start, q, raw := wordAt(`cat my\ f`); start != 4 || q != 0 || raw != "my f" {
+		t.Errorf("wordAt escape: %d %q %q", start, q, raw)
+	}
+}
+
+func TestScriptStatusAndEditorWrapping(t *testing.T) {
+	out, errs, code := shellRun(t, "ls docs\ncat nope\n")
+	if code != ExitNotFound || !strings.Contains(out, "keep.txt") || errs == "" {
+		t.Errorf("script exit status: %d\n%s\n%s", code, out, errs)
+	}
+	if _, _, code := shellRun(t, "ls docs\n"); code != ExitOK {
+		t.Errorf("clean script: %d", code)
+	}
+	// Wide characters and wrapped lines: the cursor lands where the text ends.
+	var buf bytes.Buffer
+	e := &lineEditor{out: &buf, prompt: "> ", promptWidth: 2, cols: 10}
+	e.redraw([]rune("日本語日本語"), 2) // 2 + 12 columns over a 10-column terminal: two rows, cursor on the first
+	if !strings.Contains(buf.String(), "\x1b[1A") || !strings.Contains(buf.String(), "\x1b[6C") {
+		t.Errorf("a line wider than the terminal needs row movement: %q", buf.String())
+	}
+	if runeWidth('日') != 2 || runeWidth('a') != 1 || runeWidth(0x0301) != 0 {
+		t.Error("rune widths")
+	}
+	// A line that exactly fills the row wraps explicitly.
+	buf.Reset()
+	e = &lineEditor{out: &buf, prompt: "> ", promptWidth: 2, cols: 10}
+	e.redraw([]rune("12345678"), 8)
+	if !strings.Contains(buf.String(), " \r") {
+		t.Errorf("exact fill: %q", buf.String())
 	}
 }

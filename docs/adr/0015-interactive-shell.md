@@ -35,5 +35,15 @@ retrieval. Decisions:
   for `snap`. A unique match is inserted, several extend to their common prefix, and a second Tab
   lists them. Hidden names only when a dot was typed. The second argument of `get` is a local
   destination and is not completed.
+- **Hardening from QA.** A path that would begin with `-` is passed as `./-x` so it can never be
+  read as a flag; `--` is honoured and the words after it are resolved like any path; names are
+  sanitized (C0, DEL and C1 controls) in the prompt and listings and names containing controls are
+  never offered by completion; completion understands quotes (`cat "my f<Tab>`); Ctrl-C while a
+  command runs cancels that command only (the session takes over SIGINT, the terminal being
+  raw at the prompt); raw mode is restored with `defer`; the editor repaints wrapped lines and wide
+  characters using the terminal's real width; a script returns the status of its last failing
+  command.
+- **Known limits.** A lone Esc key waits for the next key (no timeout disambiguation); wide-character
+  width uses a built-in table rather than a full Unicode database.
 - **Not included.** Mounting is the third tier (a later milestone); file contents are not searched
   (plan 7.3); the shell has no job control, aliases or startup files.

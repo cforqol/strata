@@ -35,3 +35,16 @@ func rawTerminal(in io.Reader) (on func() (restore func()), ok bool) {
 		return func() { _ = unix.IoctlSetTermios(fd, ioctlSet, orig) }
 	}, true
 }
+
+// winWidth is the terminal's width in columns, or 0 when unknown.
+func winWidth(in io.Reader) int {
+	f, ok := in.(*os.File)
+	if !ok {
+		return 0
+	}
+	ws, err := unix.IoctlGetWinsize(int(f.Fd()), unix.TIOCGWINSZ) // #nosec G115 -- file descriptors fit int
+	if err != nil {
+		return 0
+	}
+	return int(ws.Col)
+}
