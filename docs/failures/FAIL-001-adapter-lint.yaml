@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+id: FAIL-001
+status: resolved
+ticket: 3
+what: CI lint job failed on the first adapter push (errorlint x2, staticcheck QF1001); tests passed.
+cause: Local environment has no golangci-lint, so lint was only checked in CI.
+fix: Use errors.Is for sentinel comparisons; apply De Morgan to a condition (commit "chore(lint): satisfy errorlint and staticcheck in adapter").
+verification: CI run 49576245186 green on branch 0.1.0.
+prevention: Prefer errors.Is for all error comparisons; always push and watch CI for lint.
+---
+id: FAIL-002
+status: resolved
+ticket: 4
+what: CI lint failed (noctx) on exec.Command in lock_test.go.
+cause: golangci-lint is not available locally; pushed without linting.
+fix: Use exec.CommandContext.
+verification: CI green on next push.

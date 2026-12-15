@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+id: FEAT-001
+name: Browse and retrieve
+status: implemented
+version: 0.1.0
+tickets: [3, 4, 5, 6, 7, 8]
+description: List snapshots, resolve nodes, list children, stream file content, create a snapshot.
+commands:
+  - strata list
+  - strata cat [-s SNAPSHOT] PATH
+  - strata run [--name N] PATH...
+verification:
+  - Integration tests run real borg (internal/adapter, internal/core, internal/frontend).
+  - Hostile names (spaces, quotes, dollar, backtick, newline, glob and re: characters) round trip.
+  - Encrypted repository with passphrase file; wrong and missing passphrase give KindAuth.
+  - 16 MiB file streams with matching SHA-256; early close releases the lock.
+limitations:
+  - Hardlink entries (borg type h) cannot be opened (ticket 46).
+  - Snapshot selectors, teaching errors, machine-readable output arrive in 0.2.0.

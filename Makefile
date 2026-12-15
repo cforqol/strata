@@ -11,7 +11,7 @@ build:
 test:
 	go test -race ./...
 cover:
-	go test -race -coverprofile=coverage.out ./... && go tool cover -func=coverage.out | tail -1
+	go test -race -coverpkg=./... -coverprofile=coverage.out ./... && go tool cover -func=coverage.out | tail -1
 vet:
 	go vet ./...
 lint:

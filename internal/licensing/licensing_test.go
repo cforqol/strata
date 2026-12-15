@@ -27,8 +27,8 @@ func TestEverySourceHasSPDXHeader(t *testing.T) {
 			return nil
 		}
 		n := d.Name()
-		if !(strings.HasSuffix(n, ".go") || strings.HasSuffix(n, ".sh") || strings.HasSuffix(n, ".yml") ||
-			strings.HasSuffix(n, ".yaml") || n == "Makefile" || n == "Dockerfile") {
+		if !strings.HasSuffix(n, ".go") && !strings.HasSuffix(n, ".sh") && !strings.HasSuffix(n, ".yml") &&
+			!strings.HasSuffix(n, ".yaml") && n != "Makefile" && n != "Dockerfile" {
 			return nil
 		}
 		b, err := os.ReadFile(p)
