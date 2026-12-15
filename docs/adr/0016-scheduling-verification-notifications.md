@@ -39,5 +39,6 @@ Status: accepted
   `loginctl enable-linger`. A long full verification holds the run lock, so a scheduled backup in that
   window is skipped until its next trigger. `schedule check` exits 255 on its own errors because
   systemd treats 1-254 as "skip this run".
+- **Platforms.** The record lock is an `flock`; on non-unix platforms it is a no-op, as is the run lock.
 - **Limits.** Scheduling uses systemd only; other platforms get a message. The desktop channel needs
   `notify-send`. Webhooks are a fixed JSON document.

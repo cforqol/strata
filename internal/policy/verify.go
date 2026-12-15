@@ -52,7 +52,7 @@ func Due(st State, now time.Time) []Tier {
 		if vs.Result == ResultFailed && iv > RetryAfterFailure {
 			iv = RetryAfterFailure // a failing check is tried again within a day
 		}
-		if last.IsZero() || now.Sub(last) >= iv {
+		if last.IsZero() || last.After(now) || now.Sub(last) >= iv { // a record from the future (clock moved back) is due
 			due[t] = true
 		}
 	}
