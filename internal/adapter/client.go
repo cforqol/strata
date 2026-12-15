@@ -193,7 +193,7 @@ func (j *job) finish(consumeErr error) (int, error) {
 	if consumeErr != nil {
 		if errors.Is(consumeErr, KindProtocol) {
 			n, err := io.CopyN(io.Discard, j.stdout(), maxDrain)
-			finished = err == io.EOF && n < maxDrain
+			finished = errors.Is(err, io.EOF) && n < maxDrain
 		}
 		j.cancel() // stop borg early; it releases its lock on SIGTERM
 	}
@@ -207,7 +207,7 @@ func (j *job) finish(consumeErr error) (int, error) {
 		j.c.log.Warn("borg aborted", "op", j.s.op, "kind", kind, "duration", dur)
 		return exit, &Error{Kind: kind, Op: j.s.op, ExitCode: exit, Err: cerr}
 	}
-	if consumeErr != nil && !(finished && exit >= 2) {
+	if consumeErr != nil && (!finished || exit < 2) {
 		return exit, consumeErr
 	}
 	switch {

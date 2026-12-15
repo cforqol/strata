@@ -360,7 +360,7 @@ func TestWalkCallbackErrorStopsAndPassesThrough(t *testing.T) {
 	stop := errors.New("enough")
 	n := 0
 	err := c.WalkEntries(context.Background(), "s", "", func(Entry) error { n++; return stop })
-	if err != stop || n != 1 {
+	if !errors.Is(err, stop) || n != 1 {
 		t.Fatalf("err=%v n=%d", err, n)
 	}
 }
