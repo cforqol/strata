@@ -277,8 +277,14 @@ func TestDecodeEntryValidation(t *testing.T) {
 	if e, _ := decodeEntry([]byte(`{"type":"l","path":"/abs/l","linktarget":"t","mtime":"2024-11-20T12:00:00"}`)); e.Type != NodeSymlink || e.LinkTarget != "t" || e.Path != "abs/l" {
 		t.Fatalf("symlink: %+v", e)
 	}
-	if e, _ := decodeEntry([]byte(`{"type":"h","path":"h","source":"orig","mtime":"2024-11-20T12:00:00","healthy":false}`)); e.Type != NodeOther || e.LinkTarget != "orig" || e.Healthy {
-		t.Fatalf("hardlink: %+v", e)
+	if e, err := decodeEntry([]byte(`{"type":"h","path":"h","source":"./orig","size":0,"mtime":"2024-11-20T12:00:00","healthy":false}`)); err != nil || e.Type != NodeFile || e.HardlinkOf != "orig" || e.Healthy {
+		t.Fatalf("hardlink: %+v %v", e, err)
+	}
+	if e, _ := decodeEntry([]byte(`{"type":"-","path":"b","source":"a","size":0,"mtime":"2024-11-20T12:00:00"}`)); e.Type != NodeFile || e.HardlinkOf != "a" {
+		t.Fatalf("regular further link: %+v", e)
+	}
+	if e, _ := decodeEntry([]byte(`{"type":"p","path":"fifo","mtime":"2024-11-20T12:00:00"}`)); e.Type != NodeOther {
+		t.Fatalf("fifo: %+v", e)
 	}
 	bad := map[string]string{
 		"not json":      `{`,

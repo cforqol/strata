@@ -75,7 +75,7 @@ func (d *Direct) Snapshots(ctx context.Context) ([]Snapshot, error) {
 func toNode(e adapter.Entry) Node {
 	n := Node{
 		Path: e.Path, Name: path.Base(e.Path), Size: e.Size, MTime: e.MTime,
-		Mode: e.Mode, User: e.User, Group: e.Group, LinkTarget: e.LinkTarget,
+		Mode: e.Mode, User: e.User, Group: e.Group, LinkTarget: e.LinkTarget, HardlinkOf: e.HardlinkOf,
 	}
 	if e.Path == "" {
 		n.Name = ""
@@ -194,5 +194,11 @@ func (d *Direct) Open(ctx context.Context, snapshot, raw string) (io.ReadCloser,
 		return nil, &PathError{Snapshot: snapshot, Path: n.Path, Err: ErrNotFile}
 	}
 	d.log.Debug("open stream", "snapshot", snapshot, "size", n.Size)
-	return d.src.Extract(ctx, snapshot, n.Path)
+	target := n.Path
+	if n.HardlinkOf != "" {
+		// borg stores the bytes with the first link only; extracting a further
+		// link on its own would silently yield nothing.
+		target = n.HardlinkOf
+	}
+	return d.src.Extract(ctx, snapshot, target)
 }

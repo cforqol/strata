@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package frontend
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"time"
+
+	"github.com/cforqol/strata/internal/core"
+)
+
+// restoreInto extracts node into a fresh temporary directory next to final and
+// renames the result into place, so a failed or interrupted restore never
+// leaves a half-written final path and nothing existing is overwritten.
+func (a *App) restoreInto(ctx context.Context, b Backend, sn core.Snapshot, node core.Node, final string) (warnings bool, err error) {
+	if exists(final) {
+		return false, fmt.Errorf("%s already exists; strata never overwrites, choose another destination", final)
+	}
+	parent := filepath.Dir(final)
+	if st, err := os.Stat(parent); err != nil || !st.IsDir() {
+		return false, fmt.Errorf("destination folder %s does not exist", parent)
+	}
+	tmp, err := os.MkdirTemp(parent, ".strata-restore-*")
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	warnings, err = b.Restore(ctx, sn.Name, node.Path, tmp)
+	if err != nil {
+		return false, err
+	}
+	got := filepath.Join(tmp, node.Name)
+	if !exists(got) {
+		return false, fmt.Errorf("borg restored nothing for /%s; the snapshot may not contain it", node.Path)
+	}
+	if err := os.Rename(got, final); err != nil {
+		return false, err
+	}
+	return warnings, nil
+}
+
+// get copies a file or folder out of a snapshot to DEST. When DEST is an
+// existing directory the item is placed inside it under its own name.
+func (a *App) get(ctx context.Context, b Backend, args []string) int {
+	fs := flag.NewFlagSet("get", flag.ContinueOnError)
+	fs.SetOutput(a.Err)
+	sel := fs.String("s", "", "snapshot selector")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 2 {
+		_, _ = fmt.Fprintln(a.Err, "usage: strata get [-s SEL] PATH DEST")
+		return ExitConfig
+	}
+	p, dest := fs.Arg(0), fs.Arg(1)
+	sn, err := core.SelectSnapshot(ctx, b, *sel, a.selectorEnv())
+	if err != nil {
+		return a.failCode(err)
+	}
+	node, err := b.Resolve(ctx, sn.Name, p)
+	if err != nil {
+		return a.lookupFailure(ctx, b, sn, p, err)
+	}
+	if node.Path == "" {
+		a.fail(errors.New("name a file or folder inside the snapshot, for example /home/you/Documents"))
+		return ExitConfig
+	}
+	final := dest
+	if st, err := os.Stat(dest); err == nil && st.IsDir() {
+		final = filepath.Join(dest, node.Name)
+	}
+	warn, err := a.restoreInto(ctx, b, sn, node, final)
+	if err != nil {
+		return a.failCode(err)
+	}
+	code := ExitOK
+	if warn {
+		_, _ = fmt.Fprintln(a.Err, "warning: some attributes could not be restored exactly; the content is complete")
+		code = ExitPartial
+	}
+	if a.json {
+		if c := a.emitJSON("get", map[string]any{"snapshot": jsonSnap(sn), "path": node.Path, "kind": string(node.Kind),
+			"destination": final, "warnings": warn, "exit_code": code}); c != ExitOK {
+			return c
+		}
+		return code
+	}
+	_, _ = fmt.Fprintf(a.Out, "Restored /%s from snapshot %s to %s\n", sanitizeName(node.Path), sanitizeName(sn.Name), sanitizeName(final))
+	return code
+}
+
+// openRetention is how long temporary copies made by `open` are kept.
+const openRetention = 24 * time.Hour
+
+// openCmd extracts to a temporary place and hands the result to the desktop
+// default handler (plan 7.1). Copies older than a day are removed on each use.
+func (a *App) openCmd(ctx context.Context, b Backend, args []string) int {
+	fs := flag.NewFlagSet("open", flag.ContinueOnError)
+	fs.SetOutput(a.Err)
+	sel := fs.String("s", "", "snapshot selector")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 1 || a.json {
+		_, _ = fmt.Fprintln(a.Err, "usage: strata open [-s SEL] PATH")
+		return ExitConfig
+	}
+	p := fs.Arg(0)
+	sn, err := core.SelectSnapshot(ctx, b, *sel, a.selectorEnv())
+	if err != nil {
+		return a.failCode(err)
+	}
+	node, err := b.Resolve(ctx, sn.Name, p)
+	if err != nil {
+		return a.lookupFailure(ctx, b, sn, p, err)
+	}
+	if node.Path == "" {
+		a.fail(errors.New("name a file or folder inside the snapshot"))
+		return ExitConfig
+	}
+	base := filepath.Join(a.TempDir(), fmt.Sprintf("strata-open-%d", os.Getuid()))
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		a.fail(err)
+		return ExitRepo
+	}
+	a.pruneOpenCopies(base)
+	dir, err := os.MkdirTemp(base, "copy-*")
+	if err != nil {
+		a.fail(err)
+		return ExitRepo
+	}
+	final := filepath.Join(dir, node.Name)
+	if _, err := a.restoreInto(ctx, b, sn, node, final); err != nil {
+		_ = os.RemoveAll(dir)
+		return a.failCode(err)
+	}
+	if err := a.Opener(ctx, final); err != nil {
+		_, _ = fmt.Fprintf(a.Err, "strata: could not open it with the desktop handler: %v\nThe copy is at %s\n", err, final)
+		return ExitRepo
+	}
+	_, _ = fmt.Fprintf(a.Out, "Opened /%s from snapshot %s (temporary copy: %s)\n", sanitizeName(node.Path), sanitizeName(sn.Name), sanitizeName(final))
+	return ExitOK
+}
+
+func (a *App) pruneOpenCopies(base string) {
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		return
+	}
+	cutoff := a.Now().Add(-openRetention)
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && info.ModTime().Before(cutoff) {
+			_ = os.RemoveAll(filepath.Join(base, e.Name()))
+		}
+	}
+}
+
+// xdgOpen hands path to the desktop's default handler without waiting for it.
+func xdgOpen(ctx context.Context, path string) error {
+	bin, err := exec.LookPath("xdg-open")
+	if err != nil {
+		return errors.New("xdg-open is not installed")
+	}
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), bin, path) // #nosec G204 -- argv only, fixed binary
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
+}

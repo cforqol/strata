@@ -3,28 +3,38 @@
 A file manager for Borg backups: browse, search, and retrieve any version of any
 file, from any point in time.
 
-Status: pre-release (0.1.0). One small Go executable; the only runtime dependency
+Status: pre-release (0.2.0 in progress). One small Go executable; the only runtime dependency
 is `borg` (1.2 or newer 1.x).
 
-## Try it (0.1.0)
+## Try it
 
-    export STRATA_REPO=/path/to/borg/repo        # or --repo
-    export STRATA_PASSPHRASE_FILE=~/.strata-pass  # optional, mode 0600, or --passphrase-file
+    strata init --repo-path /srv/borg/laptop --passphrase-file ~/.config/strata/pass --create-repo
     strata run ~/Documents          # create a snapshot now
-    strata list                     # snapshots, newest first
-    strata cat -s SNAPSHOT docs/a.txt > a.txt
+    strata                          # snapshots, newest first
+    strata ls -l docs               # browse the latest snapshot (add -s @2024-11-20 or -s @~3d)
+    strata get -s @~3d docs/a.txt . # copy it out; a missing path teaches where it does exist
 
 | Command | What it does |
 | --- | --- |
-| `strata list` | List snapshots (also what plain `strata` shows when a repo is set) |
-| `strata cat [-s SNAPSHOT] PATH` | Stream a file to standard output (default: newest snapshot) |
+| `strata list` | Snapshots, newest first (plain `strata` shows this once configured) |
+| `strata ls [-s SEL] [-l] [-H] [-t [-L N]] [PATH]` | List a folder: short, long, tree |
+| `strata cat [-s SEL] PATH` | Stream a file to standard output |
+| `strata get [-s SEL] PATH DEST` | Copy a file or folder out (never overwrites) |
+| `strata open [-s SEL] PATH` | Extract to a temporary place and open with the desktop handler |
 | `strata run [--name N] PATH...` | Minimal backup now (`--one-file-system` by default) |
+| `strata init --repo-path P ...` | One-time setup: writes the config once, prints what to keep safe |
+
+`SEL` is `@latest` (default), `@2024-11-20`, `@2024-11-20T15:04`, `@~3d` or a snapshot name.
+`--json` prints a versioned machine-readable document ([docs/json-output.md](docs/json-output.md)).
+Configuration is one TOML file written once by `init` ([ADR 0009](docs/adr/0009-config-format.md));
+`--repo PATH` browses any Borg repository with no configuration at all.
 
 Exit codes: 0 ok, 1 partial, 2 destination unreachable, 3 repository error, 4 configuration,
-5 not found (extension, see ADR 0007), 130 interrupted.
+5 not found, 130 interrupted.
 
-Passphrases come from a restricted-permission file and reach borg over an inherited pipe, never
-from a plain environment variable or argv. Borg is always run with an explicit argv, never a shell.
+Passphrases come from a restricted-permission file or a command and reach borg over an inherited
+pipe, never from a plain environment variable or argv. Borg is always run with an explicit argv,
+never a shell.
 
 ## Development
 
@@ -32,6 +42,6 @@ from a plain environment variable or argv. Borg is always run with an explicit a
     make lint   # golangci-lint
     make build  # bin/strata
 
-Layout: `internal/adapter` (borg), `internal/core` (virtual filesystem), `internal/policy`
-(jobs, later), `internal/frontend` (CLI). See `docs/` (ADRs, features, service logic, roadmap)
+Layout: `internal/adapter` (borg), `internal/core` (virtual filesystem), `internal/config`,
+`internal/policy` (jobs, later), `internal/frontend` (CLI). See `docs/` (ADRs, features, service logic, roadmap)
 and `CONTRIBUTING.md`. License: AGPL-3.0-or-later.

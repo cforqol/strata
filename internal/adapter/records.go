@@ -30,7 +30,10 @@ type Entry struct {
 	Group      string
 	Size       int64
 	MTime      time.Time // UTC
-	LinkTarget string    // symlink target or hardlink source
+	LinkTarget string    // symlink target
+	// HardlinkOf is the archive path of the first link when this entry is a
+	// further hardlink to it; borg stores the content (and size) only once.
+	HardlinkOf string
 	Healthy    bool
 }
 
@@ -105,7 +108,7 @@ func decodeEntry(line []byte) (Entry, error) {
 	}
 	e := Entry{Path: cleanPath(*r.Path), MTime: mt, Healthy: r.Healthy == nil || *r.Healthy}
 	switch *r.Type {
-	case "-":
+	case "-", "h": // older borg versions report further hardlinks as "h"
 		e.Type = NodeFile
 	case "d":
 		e.Type = NodeDir
@@ -124,8 +127,8 @@ func decodeEntry(line []byte) (Entry, error) {
 	}
 	e.Mode, e.User, e.Group = deref(r.Mode), deref(r.User), deref(r.Group)
 	e.LinkTarget = deref(r.LinkTarget)
-	if e.LinkTarget == "" {
-		e.LinkTarget = deref(r.Source)
+	if src := deref(r.Source); src != "" && e.Type != NodeSymlink {
+		e.HardlinkOf = cleanPath(src)
 	}
 	return e, nil
 }

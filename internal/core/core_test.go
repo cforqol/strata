@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,7 +28,7 @@ type fakeSource struct {
 	listing adapter.Listing
 	err     error
 	entries map[string][]adapter.Entry
-	walked  int // entries delivered, to prove early stop
+	walked  atomic.Int64 // entries delivered, to prove early stop
 }
 
 func (f *fakeSource) ListArchives(context.Context) (adapter.Listing, error) { return f.listing, f.err }
@@ -44,7 +45,7 @@ func (f *fakeSource) WalkEntries(_ context.Context, archive, prefix string, fn f
 		if prefix != "" && e.Path != prefix && !strings.HasPrefix(e.Path, prefix+"/") {
 			continue
 		}
-		f.walked++
+		f.walked.Add(1)
 		if err := fn(e); err != nil {
 			return err
 		}
@@ -133,9 +134,9 @@ func TestResolve(t *testing.T) {
 		t.Errorf("node %+v", n)
 	}
 	// Early stop: an exact match must not walk the rest of the subtree.
-	src.walked = 0
-	if _, err := d.Resolve(ctx, "s", "docs"); err != nil || src.walked != 1 {
-		t.Errorf("walked %d entries for a directory lookup (err %v)", src.walked, err)
+	src.walked.Store(0)
+	if _, err := d.Resolve(ctx, "s", "docs"); err != nil || src.walked.Load() != 1 {
+		t.Errorf("walked %d entries for a directory lookup (err %v)", src.walked.Load(), err)
 	}
 	_, err := d.Resolve(ctx, "s", "docs/missing")
 	var pe *PathError

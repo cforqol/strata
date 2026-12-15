@@ -13,9 +13,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"path/filepath"
-	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/cforqol/strata/internal/adapter"
@@ -49,6 +46,9 @@ type Backend interface {
 	Create(ctx context.Context, name string, paths []string, opts adapter.CreateOptions) (adapter.CreateResult, error)
 	InitRepo(ctx context.Context, mode string) error
 	ExportKey(ctx context.Context, dest string) error
+	// Restore extracts path (file or directory) from the snapshot into the
+	// existing directory destDir as destDir/<last component>.
+	Restore(ctx context.Context, snapshot, path, destDir string) (warnings bool, err error)
 }
 
 // App wires the commands to their dependencies; every field is injectable.
@@ -56,16 +56,28 @@ type App struct {
 	Out, Err        io.Writer
 	Getenv          func(string) string
 	Now             func() time.Time
-	Loc             *time.Location // zone for date selectors; nil means time.Local
+	Loc             *time.Location                               // zone for date selectors and display; nil means time.Local
+	IsTTY           bool                                         // Out is a terminal: enables colour and width handling
+	Opener          func(ctx context.Context, path string) error // hands a file to the desktop handler
+	TempDir         func() string                                // where `open` keeps temporary copies
 	Open            func(Settings, *slog.Logger) (Backend, error)
 	LoadConfig      func(path string) (*config.Config, error) // default: config.Load with the process environment
 	ConfigPath      func() string                             // default: the XDG location
 	Version, Commit string
+
+	json bool // --json for the current Run
 }
 
 // New returns an App using the process environment and real borg.
 func New(out, errw io.Writer, version, commit string) *App {
-	return &App{Out: out, Err: errw, Getenv: os.Getenv, Now: time.Now, Open: openBorg,
+	tty := false
+	if f, ok := out.(*os.File); ok {
+		if st, err := f.Stat(); err == nil && st.Mode()&os.ModeCharDevice != 0 {
+			tty = true
+		}
+	}
+	return &App{Out: out, Err: errw, Getenv: os.Getenv, Now: time.Now, Open: openBorg, IsTTY: tty,
+		Opener: xdgOpen, TempDir: os.TempDir,
 		LoadConfig: func(p string) (*config.Config, error) { return config.Load(p, config.DefaultEnv()) },
 		ConfigPath: func() string { return config.DefaultEnv().DefaultConfigPath() },
 		Version:    version, Commit: commit}
@@ -78,6 +90,10 @@ type borgBackend struct {
 
 func (b borgBackend) Create(ctx context.Context, name string, paths []string, o adapter.CreateOptions) (adapter.CreateResult, error) {
 	return b.cl.Create(ctx, name, paths, o)
+}
+
+func (b borgBackend) Restore(ctx context.Context, snapshot, path, destDir string) (bool, error) {
+	return b.cl.ExtractTo(ctx, snapshot, path, destDir)
 }
 
 func (b borgBackend) InitRepo(ctx context.Context, mode string) error {
@@ -95,15 +111,22 @@ func openBorg(s Settings, log *slog.Logger) (Backend, error) {
 	return borgBackend{Direct: core.NewDirect(cl, log), cl: cl}, nil
 }
 
-const usage = `usage: strata [--repo PATH] [--passphrase-file FILE] [--verbose] <command>
+const usage = `usage: strata [--repo PATH] [--config FILE] [--passphrase-file FILE] [--json] [--verbose] <command>
 
-  list                          list snapshots, newest first
-  cat [-s SNAPSHOT] PATH        write a file's contents to standard output
-  run [--name N] PATH...        back up PATHs into a new snapshot now
-  init --repo-path PATH ...     one-time setup; writes the config once (see strata init -h)
+Browse
+  list                              snapshots, newest first (also what plain "strata" shows)
+  ls [-s SEL] [-l] [-H] [-t [-L N]] [PATH]   list a folder (long, human sizes, tree)
+  cat [-s SEL] PATH                 write a file's contents to standard output
+  get [-s SEL] PATH DEST            copy a file or folder out of a snapshot (never overwrites)
+  open [-s SEL] PATH                extract to a temporary place and open with the desktop handler
 
-The repository comes from --repo or STRATA_REPO; the passphrase file from
---passphrase-file or STRATA_PASSPHRASE_FILE.
+Backup
+  run [--name N] PATH...            back up PATHs into a new snapshot now
+  init --repo-path PATH ...         one-time setup; writes the config once (strata init -h)
+
+SEL is a snapshot selector: @latest (default), @2024-11-20, @2024-11-20T15:04, @~3d, or a snapshot name.
+The repository comes from --repo or STRATA_REPO, otherwise from the config file.
+--json prints a versioned machine-readable document (docs/json-output.md).
 `
 
 // Run executes args (without the program name) and returns the exit code.
@@ -115,6 +138,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	pass := fs.String("passphrase-file", a.Getenv("STRATA_PASSPHRASE_FILE"), "")
 	cfgFlag := fs.String("config", a.Getenv("STRATA_CONFIG"), "")
 	verbose := fs.Bool("verbose", false, "")
+	asJSON := fs.Bool("json", false, "")
 	showVersion := fs.Bool("version", false, "")
 	help := fs.Bool("help", false, "")
 	fs.BoolVar(help, "h", false, "")
@@ -130,6 +154,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		_, _ = fmt.Fprint(a.Out, usage)
 		return ExitOK
 	}
+	a.json = *asJSON
 	rest := fs.Args()
 	cmd, cargs := "list", []string(nil)
 	if len(rest) > 0 {
@@ -155,6 +180,12 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		run = a.cat
 	case "run":
 		run = a.backup
+	case "ls":
+		run = a.ls
+	case "get":
+		run = a.get
+	case "open":
+		run = a.openCmd
 	default:
 		a.fail(fmt.Errorf("unknown command %q", cmd))
 		_, _ = fmt.Fprint(a.Err, usage)
@@ -189,8 +220,7 @@ func (a *App) settings(repo, pass, cfgFlag string, home bool) (Settings, int, bo
 		return Settings{Repo: d.RepoURL(), PassphraseFile: d.PassphraseFile, PassphraseCommand: d.PassphraseCommand}, 0, true
 	case errors.Is(err, os.ErrNotExist) && !explicit:
 		if home {
-			_, _ = fmt.Fprintln(a.Out, "strata: not configured. Run `strata init` to set up, or pass --repo PATH.")
-			return Settings{}, ExitOK, false
+			return Settings{}, a.unconfigured(), false
 		}
 		a.fail(errors.New("no repository configured: run `strata init`, pass --repo or set STRATA_REPO"))
 		return Settings{}, ExitConfig, false
@@ -244,113 +274,24 @@ func classify(err error) (int, string) {
 }
 
 func (a *App) selectorEnv() core.Env {
-	loc := a.Loc
-	if loc == nil {
-		loc = time.Local
-	}
-	return core.Env{Now: a.Now(), Loc: loc}
+	return core.Env{Now: a.Now(), Loc: a.loc()}
 }
 
-func (a *App) list(ctx context.Context, b Backend, args []string) int {
-	if len(args) != 0 {
-		a.fail(errors.New("list takes no arguments"))
-		return ExitConfig
+// unconfigured is the designed home screen when no destination exists
+// (plan 7.6): it states the situation plainly and prints the setup command.
+func (a *App) unconfigured() int {
+	const setup = "strata init --repo-path PATH --passphrase-file FILE   (add --host H --user U for a server)"
+	if a.json {
+		return a.emitJSON("home", map[string]any{"configured": false, "setup_command": setup,
+			"config_path": a.ConfigPath()})
 	}
-	snaps, err := b.Snapshots(ctx)
-	if err != nil {
-		return a.failCode(err)
-	}
-	if len(snaps) == 0 {
-		_, _ = fmt.Fprintln(a.Out, "No snapshots yet. Create one with: strata run PATH...")
-		return ExitOK
-	}
-	now := a.Now()
-	tw := tabwriter.NewWriter(a.Out, 0, 4, 2, ' ', 0)
-	_, _ = fmt.Fprintln(tw, "SNAPSHOT\tTIME (UTC)\tAGE")
-	for _, s := range snaps {
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\n", sanitizeName(s.Name), s.Time.UTC().Format("2006-01-02 15:04:05"), age(now.Sub(s.Time)))
-	}
-	_ = tw.Flush()
-	return ExitOK
-}
+	_, _ = fmt.Fprintf(a.Out, `strata is not set up yet: no backup destination is configured.
 
-// sanitizeName keeps hostile names from corrupting terminal output.
-func sanitizeName(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
-			return '?'
-		}
-		return r
-	}, s)
-}
+Set one up (takes about a minute):
+  %s
 
-func age(d time.Duration) string {
-	switch {
-	case d < 0:
-		return "in the future"
-	case d < time.Minute:
-		return "just now"
-	case d < time.Hour:
-		return fmt.Sprintf("%dm ago", int(d.Minutes()))
-	case d < 48*time.Hour:
-		return fmt.Sprintf("%dh ago", int(d.Hours()))
-	}
-	return fmt.Sprintf("%dd ago", int(d.Hours()/24))
-}
-
-func (a *App) cat(ctx context.Context, b Backend, args []string) int {
-	fs := flag.NewFlagSet("cat", flag.ContinueOnError)
-	fs.SetOutput(a.Err)
-	snap := fs.String("s", "", "snapshot selector: @latest (default), @2024-11-20, @~3d or a snapshot name")
-	if err := fs.Parse(args); err != nil || fs.NArg() != 1 {
-		_, _ = fmt.Fprintln(a.Err, "usage: strata cat [-s SNAPSHOT] PATH")
-		return ExitConfig
-	}
-	sn, err := core.SelectSnapshot(ctx, b, *snap, a.selectorEnv())
-	if err != nil {
-		return a.failCode(err)
-	}
-	rc, err := b.Open(ctx, sn.Name, fs.Arg(0))
-	if err != nil {
-		return a.failCode(err)
-	}
-	defer func() { _ = rc.Close() }()
-	if _, err := io.Copy(a.Out, rc); err != nil {
-		return a.failCode(err)
-	}
-	return ExitOK
-}
-
-func (a *App) backup(ctx context.Context, b Backend, args []string) int {
-	fs := flag.NewFlagSet("run", flag.ContinueOnError)
-	fs.SetOutput(a.Err)
-	name := fs.String("name", "", "snapshot name (default: strata-<UTC time>)")
-	oneFS := fs.Bool("one-file-system", true, "do not cross filesystem boundaries")
-	if err := fs.Parse(args); err != nil || fs.NArg() == 0 {
-		_, _ = fmt.Fprintln(a.Err, "usage: strata run [--name N] PATH...")
-		return ExitConfig
-	}
-	if *name == "" {
-		*name = "strata-" + a.Now().UTC().Format("20060102T150405Z")
-	}
-	paths := make([]string, 0, fs.NArg())
-	for _, p := range fs.Args() {
-		abs, err := filepath.Abs(p)
-		if err != nil {
-			a.fail(err)
-			return ExitConfig
-		}
-		paths = append(paths, abs)
-	}
-	res, err := b.Create(ctx, *name, paths, adapter.CreateOptions{OneFileSystem: *oneFS})
-	if err != nil {
-		return a.failCode(err)
-	}
-	_, _ = fmt.Fprintf(a.Out, "snapshot %s created: %d files, %d bytes read, %d bytes stored, %s\n",
-		sanitizeName(res.Name), res.Files, res.OriginalSize, res.DedupSize, res.Duration.Round(time.Millisecond))
-	if res.Warnings {
-		_, _ = fmt.Fprintln(a.Err, "warning: some files could not be read; the snapshot is otherwise complete")
-		return ExitPartial
-	}
+Just looking at an existing Borg repository? No setup is needed:
+  strata --repo /path/to/repo list
+`, setup)
 	return ExitOK
 }

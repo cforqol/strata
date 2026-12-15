@@ -44,6 +44,15 @@ type fakeBackend struct {
 	initErr, exportErr   error
 }
 
+func (f *fakeBackend) Subtree(context.Context, string, string, int) ([]core.Node, error) {
+	return nil, nil
+}
+func (f *fakeBackend) Versions(context.Context, string, int) (core.VersionList, error) {
+	return core.VersionList{}, nil
+}
+func (f *fakeBackend) Restore(context.Context, string, string, string) (bool, error) {
+	return false, nil
+}
 func (f *fakeBackend) Snapshots(context.Context) ([]core.Snapshot, error) { return f.snaps, f.snapErr }
 func (f *fakeBackend) Resolve(context.Context, string, string) (core.Node, error) {
 	return core.Node{}, nil
@@ -76,6 +85,7 @@ func newHarness(env map[string]string) *harness {
 		Out: h.out, Err: h.err, Version: "9.9.9", Commit: "abc",
 		Getenv: func(k string) string { return env[k] },
 		Now:    func() time.Time { return epoch },
+		Loc:    time.UTC,
 		Open:   func(s Settings, _ *slog.Logger) (Backend, error) { h.settings = s; return h.be, nil },
 		LoadConfig: func(p string) (*config.Config, error) {
 			return nil, &config.Error{File: p, Msg: "cannot read configuration: no such file", Err: os.ErrNotExist}
@@ -195,7 +205,7 @@ func TestList(t *testing.T) {
 		t.Fatal(h.err.String())
 	}
 	out := h.out.String()
-	for _, want := range []string{"SNAPSHOT", "new?[31m", "1m ago", "3h ago", "3d ago", "just now", "in the future", "2024-11-22 11:58:30"} {
+	for _, want := range []string{"SNAPSHOT", "new?[31m", "UTC", "1m ago", "3h ago", "3d ago", "just now", "in the future", "2024-11-22 11:58:30"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in\n%s", want, out)
 		}

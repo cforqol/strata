@@ -50,6 +50,9 @@ type Node struct {
 	User       string
 	Group      string
 	LinkTarget string
+	// HardlinkOf is the archive path holding the content when this file is a
+	// further hardlink (borg records its size as 0); Open follows it.
+	HardlinkOf string
 	Implicit   bool
 }
 
@@ -85,6 +88,10 @@ type FS interface {
 	Resolve(ctx context.Context, snapshot, path string) (Node, error)
 	// Children returns the direct children of the directory at path, sorted by name.
 	Children(ctx context.Context, snapshot, path string) ([]Node, error)
+	// Subtree returns descendants to maxDepth levels, each directory followed by its contents.
+	Subtree(ctx context.Context, snapshot, path string, maxDepth int) ([]Node, error)
+	// Versions lists the path across the limit newest snapshots (limit <= 0: all), newest first.
+	Versions(ctx context.Context, path string, limit int) (VersionList, error)
 	// Open streams the content of the regular file at path without buffering it.
 	// The caller must Close the stream; a read error (never io.EOF) means the
 	// content is incomplete.
