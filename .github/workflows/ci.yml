@@ -42,7 +42,7 @@ jobs:
           echo "$RUNNER_TEMP/gl" >> "$GITHUB_PATH"
       - run: gitleaks dir . --config .gitleaks.toml --redact --verbose
   perf:
-    # Plan 15 targets for the direct core (slack 3x for shared runners); see docs/adr/0012.
+    # Plan 15 targets for the direct core and the index (slack 3x for shared runners); see docs/adr/0012 and 0013.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -55,3 +55,7 @@ jobs:
           STRATA_PERF: "1"
           STRATA_PERF_SLACK: "3"
           STRATA_REQUIRE_BORG: "1"
+      - run: go test -count=1 -run TestPerfSearchAndHistory -v ./internal/index
+        env:
+          STRATA_PERF: "1"
+          STRATA_PERF_SLACK: "3"

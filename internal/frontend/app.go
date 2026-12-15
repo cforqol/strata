@@ -18,6 +18,7 @@ import (
 	"github.com/cforqol/strata/internal/adapter"
 	"github.com/cforqol/strata/internal/config"
 	"github.com/cforqol/strata/internal/core"
+	"github.com/cforqol/strata/internal/index"
 )
 
 // Exit codes (plan 18.1). ExitNotFound is an extension for browse commands:
@@ -38,6 +39,11 @@ type Settings struct {
 	Repo              string
 	PassphraseFile    string
 	PassphraseCommand []string
+	// IndexPath is the index file; empty disables the index entirely.
+	IndexPath string
+	// AutoIndex lets commands start a detached background indexer after a
+	// fall-through (config index.auto_update).
+	AutoIndex bool
 }
 
 // Backend is what the commands need: the core plus snapshot creation.
@@ -63,6 +69,8 @@ type App struct {
 	Open            func(Settings, *slog.Logger) (Backend, error)
 	LoadConfig      func(path string) (*config.Config, error) // default: config.Load with the process environment
 	ConfigPath      func() string                             // default: the XDG location
+	IndexPath       func() string                             // default index file; nil disables the index unless the config names one
+	Spawn           func(args []string) error                 // starts a detached `strata` with args; nil disables background indexing
 	Version, Commit string
 
 	json bool // --json for the current Run
@@ -80,13 +88,20 @@ func New(out, errw io.Writer, version, commit string) *App {
 		Opener: xdgOpen, TempDir: os.TempDir,
 		LoadConfig: func(p string) (*config.Config, error) { return config.Load(p, config.DefaultEnv()) },
 		ConfigPath: func() string { return config.DefaultEnv().DefaultConfigPath() },
+		IndexPath:  func() string { return config.DefaultEnv().DefaultIndexPath() },
+		Spawn:      spawnDetached,
 		Version:    version, Commit: commit}
 }
 
 type borgBackend struct {
-	*core.Direct
-	cl *adapter.Client
+	core.FS // the indexed core when the index is available, else the direct one
+	cl      *adapter.Client
+	idx     *index.FS
 }
+
+// IndexFS and IndexSource let the index commands reach the index.
+func (b borgBackend) IndexFS() *index.FS        { return b.idx }
+func (b borgBackend) IndexSource() index.Source { return b.cl }
 
 func (b borgBackend) Create(ctx context.Context, name string, paths []string, o adapter.CreateOptions) (adapter.CreateResult, error) {
 	return b.cl.Create(ctx, name, paths, o)
@@ -108,7 +123,26 @@ func openBorg(s Settings, log *slog.Logger) (Backend, error) {
 	if err != nil {
 		return nil, err
 	}
-	return borgBackend{Direct: core.NewDirect(cl, log), cl: cl}, nil
+	return newBorg(cl, s.IndexPath, log), nil
+}
+
+// newBorg assembles the backend over cl: the indexed core when indexPath is
+// set and the index opens, the direct core otherwise.
+func newBorg(cl *adapter.Client, indexPath string, log *slog.Logger) borgBackend {
+	direct := core.NewDirect(cl, log)
+	be := borgBackend{FS: direct, cl: cl}
+	if indexPath == "" {
+		return be
+	}
+	store, err := index.Open(indexPath, log)
+	if err != nil {
+		// The index is disposable: never let it stop the core from working.
+		log.Warn("index unavailable; answering from the repository", "err", err)
+		return be
+	}
+	be.idx = index.NewFS(store, direct, log)
+	be.FS = be.idx
+	return be
 }
 
 const usage = `usage: strata [--repo PATH] [--config FILE] [--passphrase-file FILE] [--json] [--verbose] <command>
@@ -119,6 +153,12 @@ Browse
   cat [-s SEL] PATH                 write a file's contents to standard output
   get [-s SEL] PATH DEST            copy a file or folder out of a snapshot (never overwrites)
   open [-s SEL] PATH                extract to a temporary place and open with the desktop handler
+  find [-p] [filters] QUERY         search names across all snapshots (strata find -h)
+  history PATH                      every version of a path, including where it vanished
+
+Verify and maintain
+  drill [-s SEL] [-n N]             restore a size-stratified sample to a temporary place and verify it
+  index [--status|--rebuild]        build or inspect the search index (it builds itself when needed)
 
 Backup
   run [--name N] PATH...            back up PATHs into a new snapshot now
@@ -186,6 +226,14 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		run = a.get
 	case "open":
 		run = a.openCmd
+	case "find":
+		run = a.findCmd
+	case "history":
+		run = a.historyCmd
+	case "drill":
+		run = a.drillCmd
+	case "index":
+		run = a.indexCmd
 	default:
 		a.fail(fmt.Errorf("unknown command %q", cmd))
 		_, _ = fmt.Fprint(a.Err, usage)
@@ -199,15 +247,47 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	if err != nil {
 		return a.failCode(err)
 	}
-	return run(ctx, b, cargs)
+	code = run(ctx, b, cargs)
+	a.scheduleIndexing(b, st, globals(*repo, *pass, *cfgFlag), cmd)
+	return code
+}
+
+// globals are the flags a detached child needs to find the same repository.
+func globals(repo, pass, cfg string) []string {
+	var g []string
+	for _, f := range [][2]string{{"--repo", repo}, {"--passphrase-file", pass}, {"--config", cfg}} {
+		if f[1] != "" {
+			g = append(g, f[0], f[1])
+		}
+	}
+	return g
+}
+
+// scheduleIndexing starts the detached background indexer when a command had
+// to answer from the repository because snapshots were unindexed (plan 5.5).
+func (a *App) scheduleIndexing(b Backend, st Settings, global []string, cmd string) {
+	ib, ok := b.(indexed)
+	if !ok || ib.IndexFS() == nil || a.Spawn == nil || !st.AutoIndex || cmd == "index" {
+		return
+	}
+	if len(ib.IndexFS().Pending()) == 0 {
+		return
+	}
+	if err := a.Spawn(append(append([]string{}, global...), "index", "--background")); err != nil {
+		_, _ = fmt.Fprintln(a.Err, "strata: could not start background indexing:", err)
+	}
 }
 
 // settings resolves where the repository is: flags and environment win, then
 // the configuration file. ok=false means code is the exit status to return
 // (including the designed "not configured" screen, plan 7.6).
 func (a *App) settings(repo, pass, cfgFlag string, home bool) (Settings, int, bool) {
+	idxPath := ""
+	if a.IndexPath != nil && a.Getenv("STRATA_NO_INDEX") == "" {
+		idxPath = a.IndexPath()
+	}
 	if repo != "" {
-		return Settings{Repo: repo, PassphraseFile: pass}, 0, true
+		return Settings{Repo: repo, PassphraseFile: pass, IndexPath: idxPath, AutoIndex: true}, 0, true
 	}
 	path, explicit := cfgFlag, cfgFlag != ""
 	if !explicit {
@@ -217,7 +297,12 @@ func (a *App) settings(repo, pass, cfgFlag string, home bool) (Settings, int, bo
 	switch {
 	case err == nil:
 		d := cfg.Destination
-		return Settings{Repo: d.RepoURL(), PassphraseFile: d.PassphraseFile, PassphraseCommand: d.PassphraseCommand}, 0, true
+		s := Settings{Repo: d.RepoURL(), PassphraseFile: d.PassphraseFile, PassphraseCommand: d.PassphraseCommand,
+			IndexPath: idxPath, AutoIndex: cfg.Index.AutoUpdate}
+		if idxPath != "" && cfg.Index.Path != "" {
+			s.IndexPath = cfg.Index.Path
+		}
+		return s, 0, true
 	case errors.Is(err, os.ErrNotExist) && !explicit:
 		if home {
 			return Settings{}, a.unconfigured(), false

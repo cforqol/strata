@@ -4,3 +4,5 @@
 2026-12-15T15:40Z core: implicit directories, parent components rejected (ADR 0006)
 2026-12-15T15:55Z minimal CLI settings via flags and env paths; exit code 5 extension (ADR 0007)
 2026-12-15T16:00Z gap #46 hardlink open filed in 0.2.0
+2026-12-15T17:00Z index: modernc.org/sqlite v1.38.2 (newest supporting Go 1.24); JSON-batched writes after measuring driver bind cost (ADR 0013)
+2026-12-15T17:20Z find/history/drill index missing snapshots in the foreground; other commands schedule a detached background indexer (ADR 0013)

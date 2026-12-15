@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Package index is the disposable SQLite index (plan 5). It accelerates the
+// core but never replaces it: everything in it can be rebuilt from the
+// repository, and the core answers from the repository whenever the index
+// cannot (docs/adr/0013-index.md).
+package index
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite" // pure-Go SQLite driver: keeps the binary static
+)
+
+// schemaVersion changes whenever the table layout does; a mismatch rebuilds.
+const schemaVersion = "1"
+
+// Snapshot status values. A snapshot row becomes complete in the same
+// transaction as its last version row, so a partial snapshot never is.
+const (
+	statusIndexing = "indexing"
+	statusComplete = "complete"
+)
+
+const schema = `
+CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE snapshots (
+	id         INTEGER PRIMARY KEY,
+	name       TEXT NOT NULL UNIQUE,
+	archive_id TEXT NOT NULL,
+	time       INTEGER NOT NULL,
+	status     TEXT NOT NULL,
+	indexed_at INTEGER NOT NULL
+);
+CREATE TABLE paths (
+	id       INTEGER PRIMARY KEY,
+	path     TEXT NOT NULL UNIQUE,
+	parent   TEXT NOT NULL,
+	basename TEXT NOT NULL,
+	kind     TEXT NOT NULL,
+	depth    INTEGER NOT NULL
+);
+CREATE INDEX paths_parent ON paths(parent);
+CREATE INDEX paths_basename ON paths(basename);
+CREATE TABLE versions (
+	path_id     INTEGER NOT NULL,
+	snap_id     INTEGER NOT NULL,
+	kind        TEXT NOT NULL,
+	size        INTEGER NOT NULL,
+	mtime       INTEGER NOT NULL,
+	mode        TEXT NOT NULL,
+	user        TEXT NOT NULL,
+	grp         TEXT NOT NULL,
+	link        TEXT NOT NULL,
+	hardlink    TEXT NOT NULL,
+	implicit    INTEGER NOT NULL,
+	PRIMARY KEY (path_id, snap_id)
+) WITHOUT ROWID;
+CREATE INDEX versions_snap ON versions(snap_id);
+`
+
+// Store is the SQLite index. It is safe for concurrent use.
+type Store struct {
+	db   *sql.DB // readers: deferred transactions, never take the write lock
+	wdb  *sql.DB // writers: every transaction starts as BEGIN IMMEDIATE, so indexers queue
+	path string
+	log  *slog.Logger
+}
+
+// Open opens (creating if needed) the index file at path. A file that is not
+// a usable index of the current schema is discarded and recreated: the index
+// is disposable by design.
+func Open(path string, log *slog.Logger) (*Store, error) {
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("index: %w", err)
+	}
+	s := &Store{path: path, log: log.With("component", "index")}
+	if err := s.connect(); err != nil {
+		// Not a database (corrupt or foreign file): the index is disposable.
+		s.log.Info("index file unreadable; recreating", "err", err)
+		for _, suffix := range []string{"", "-wal", "-shm"} {
+			_ = os.Remove(path + suffix)
+		}
+		if err := s.connect(); err != nil {
+			return nil, err
+		}
+	}
+	ok, err := s.schemaOK()
+	if err != nil && !isMissingSchema(err) {
+		// Busy or otherwise transient: never wipe a healthy index because of it.
+		_ = s.Close()
+		return nil, fmt.Errorf("index: %w", err)
+	}
+	if err != nil || !ok {
+		s.log.Info("index unusable or outdated; rebuilding", "err", err)
+		if err := s.reset(context.Background(), ""); err != nil {
+			_ = s.Close()
+			return nil, err
+		}
+	}
+	return s, nil
+}
+
+// isMissingSchema recognizes "this file has no index of ours in it".
+func isMissingSchema(err error) bool {
+	if errors.Is(err, sql.ErrNoRows) {
+		return true
+	}
+	m := err.Error()
+	return strings.Contains(m, "no such table") || strings.Contains(m, "not a database") || strings.Contains(m, "malformed")
+}
+
+func (s *Store) dsn(immediate bool) string {
+	q := "?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
+	if immediate {
+		// Writers queue for the write lock when they begin instead of failing late.
+		q += "&_txlock=immediate"
+	}
+	return "file:" + s.path + q
+}
+
+func (s *Store) connect() error {
+	var dbs [2]*sql.DB
+	for i := range dbs {
+		db, err := sql.Open("sqlite", s.dsn(i == 1))
+		if err == nil {
+			err = db.PingContext(context.Background())
+		}
+		if err != nil {
+			if db != nil {
+				_ = db.Close()
+			}
+			if i == 1 {
+				_ = dbs[0].Close()
+			}
+			return fmt.Errorf("index: %w", err)
+		}
+		dbs[i] = db
+	}
+	s.db, s.wdb = dbs[0], dbs[1]
+	return nil
+}
+
+// Close releases the database.
+func (s *Store) Close() error { return errors.Join(s.db.Close(), s.wdb.Close()) }
+
+func (s *Store) schemaOK() (bool, error) {
+	var v string
+	err := s.db.QueryRowContext(context.Background(), `SELECT v FROM meta WHERE k='schema'`).Scan(&v)
+	if err != nil {
+		return false, err
+	}
+	if v != schemaVersion {
+		return false, nil
+	}
+	// Anything not complete is a leftover of a crash: drop it now.
+	return true, s.dropIncomplete()
+}
+
+// reset discards every table and recreates the schema in one transaction (DDL
+// is transactional in SQLite), so a crash never leaves half a schema. A
+// non-empty fingerprint is stored again.
+func (s *Store) reset(ctx context.Context, fingerprint string) error {
+	tx, err := s.wdb.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("index reset: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, t := range []string{"versions", "paths", "snapshots", "meta"} {
+		if _, err := tx.ExecContext(ctx, `DROP TABLE IF EXISTS `+t); err != nil {
+			return fmt.Errorf("index reset: %w", err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, schema); err != nil {
+		return fmt.Errorf("index reset: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO meta(k,v) VALUES('schema',?)`, schemaVersion); err != nil {
+		return err
+	}
+	if fingerprint != "" {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO meta(k,v) VALUES('fingerprint',?)`, fingerprint); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) dropIncomplete() error {
+	// Committed non-complete rows cannot arise from this code (a snapshot is
+	// one transaction); look first so a reader never waits for the write lock.
+	var anyRow int
+	err := s.db.QueryRowContext(context.Background(), `SELECT EXISTS(SELECT 1 FROM snapshots WHERE status<>?)`, statusComplete).Scan(&anyRow)
+	if err != nil || anyRow == 0 {
+		return err
+	}
+	tx, err := s.wdb.BeginTx(context.Background(), nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(context.Background(), `DELETE FROM versions WHERE snap_id IN (SELECT id FROM snapshots WHERE status<>?)`, statusComplete); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(context.Background(), `DELETE FROM snapshots WHERE status<>?`, statusComplete); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Bind ties the index to a repository. A different fingerprint than the one
+// stored forces a rebuild (plan 5.3); rebuilt reports whether that happened.
+// Concurrent first binds are safe: the first writer wins and the others read
+// its value.
+func (s *Store) Bind(ctx context.Context, fingerprint string) (rebuilt bool, err error) {
+	if fingerprint == "" {
+		return false, errors.New("index: empty repository fingerprint")
+	}
+	var cur string
+	err = s.db.QueryRowContext(ctx, `SELECT v FROM meta WHERE k='fingerprint'`).Scan(&cur)
+	if errors.Is(err, sql.ErrNoRows) {
+		if _, err = s.wdb.ExecContext(ctx, `INSERT OR IGNORE INTO meta(k,v) VALUES('fingerprint',?)`, fingerprint); err != nil {
+			return false, err
+		}
+		err = s.db.QueryRowContext(ctx, `SELECT v FROM meta WHERE k='fingerprint'`).Scan(&cur)
+	}
+	switch {
+	case err != nil:
+		return false, err
+	case cur == fingerprint:
+		return false, nil
+	}
+	s.log.Warn("index belongs to another repository; rebuilding")
+	if err := s.reset(ctx, fingerprint); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// Rebuild discards all indexed data, keeping the binding.
+func (s *Store) Rebuild(ctx context.Context) error {
+	var fp string
+	err := s.db.QueryRowContext(ctx, `SELECT v FROM meta WHERE k='fingerprint'`).Scan(&fp)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	return s.reset(ctx, fp)
+}
+
+// IndexedSnapshot is a snapshot row of the index.
+type IndexedSnapshot struct {
+	Name      string
+	ArchiveID string
+	Time      time.Time
+	IndexedAt time.Time
+}
+
+// Indexed lists the complete snapshots.
+func (s *Store) Indexed(ctx context.Context) ([]IndexedSnapshot, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT name, archive_id, time, indexed_at FROM snapshots WHERE status=? ORDER BY time DESC, name DESC`, statusComplete)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []IndexedSnapshot
+	for rows.Next() {
+		var is IndexedSnapshot
+		var t, at int64
+		if err := rows.Scan(&is.Name, &is.ArchiveID, &t, &at); err != nil {
+			return nil, err
+		}
+		is.Time, is.IndexedAt = time.Unix(t, 0).UTC(), time.Unix(at, 0).UTC()
+		out = append(out, is)
+	}
+	return out, rows.Err()
+}
+
+// Complete reports whether the named snapshot is fully indexed.
+func (s *Store) Complete(ctx context.Context, name string) bool {
+	var one int
+	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM snapshots WHERE name=? AND status=?`, name, statusComplete).Scan(&one)
+	return err == nil
+}

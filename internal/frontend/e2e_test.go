@@ -13,7 +13,6 @@ import (
 
 	"github.com/cforqol/strata/internal/adapter"
 	"github.com/cforqol/strata/internal/borgtest"
-	"github.com/cforqol/strata/internal/core"
 )
 
 // End to end with real borg: browse, teach, restore a folder and a file.
@@ -39,7 +38,7 @@ func TestIntegrationBrowseAndRestore(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		return borgBackend{Direct: core.NewDirect(cl, log), cl: cl}, nil
+		return newBorg(cl, s.IndexPath, log), nil
 	}
 	rel := strings.TrimPrefix(dir, "/")
 	if code := h.run("run", "--name", "one", src); code != ExitOK {
