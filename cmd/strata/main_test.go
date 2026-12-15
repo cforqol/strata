@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 )
@@ -25,5 +26,17 @@ func TestRunUnconfiguredTeaches(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "strata init") {
 		t.Fatalf("home view must print the setup command, got %q", out.String())
+	}
+}
+
+func TestMainExitsWithRunCode(t *testing.T) {
+	oldExit, oldArgs := exit, os.Args
+	defer func() { exit, os.Args = oldExit, oldArgs }()
+	code := -1
+	exit = func(c int) { code = c }
+	os.Args = []string{"strata", "--version"}
+	main()
+	if code != 0 {
+		t.Fatalf("exit code %d", code)
 	}
 }

@@ -11,7 +11,10 @@ import (
 	"github.com/cforqol/strata/internal/version"
 )
 
-func main() { os.Exit(run(os.Args[1:], os.Stdout)) }
+// exit is replaced in tests.
+var exit = os.Exit
+
+func main() { exit(run(os.Args[1:], os.Stdout)) }
 
 // run executes the CLI and returns the process exit code.
 func run(args []string, out io.Writer) int {
