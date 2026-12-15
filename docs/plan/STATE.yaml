@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 phase: execute
-milestone: 0.1.0
-branch: 0.1.0
+milestone: 0.2.0
+branch: 0.2.0
 tickets:
   done: [1, 2, 3, 4, 5, 6, 7, 8]
-  queue: []
+  queue: [9, 15, 10, 14, 12, 13, 11, 46, 16, 17]
   parked: []
 gaps: [46]
 baselines:
@@ -12,7 +12,8 @@ baselines:
   coverage_total_percent: 95.7
 decisions: docs/plan/DECISIONS.log
 provisional_adrs: []
-last_release: null
+last_release: "0.1.0 (https://github.com/cforqol/strata/releases/tag/0.1.0)"
 notes:
-  - golangci-lint v2.16.0 is available locally under /tmp (run before pushing).
+  - golangci-lint v2.16.0 and Go 1.24.5 live under /tmp/opencode (gl, goinst); run lint before pushing.
+  - Tag and branch share the name X.Y.Z; push tags with refs/tags/X.Y.Z and delete branches with refs/heads/X.Y.Z.
   - No independent QA subagent tool was available; each ticket was self-reviewed.
