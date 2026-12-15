@@ -65,7 +65,7 @@ func truncate(text string, width int) string {
 // sanitizeName keeps hostile names from corrupting terminal output.
 func sanitizeName(s string) string {
 	return strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || r == utf8.RuneError {
+		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || r == utf8.RuneError {
 			return '?'
 		}
 		return r

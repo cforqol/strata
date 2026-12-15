@@ -17,6 +17,7 @@ is `borg` (1.2 or newer 1.x).
 | Command | What it does |
 | --- | --- |
 | `strata list` | Snapshots, newest first (plain `strata` shows this once configured) |
+| `strata shell` | Interactive session: prompt with snapshot and folder, `cd`, `ls`, `snap`, `older`/`newer`, `cat`, `get`, `find`, Tab completion |
 | `strata run [--job A,B]` | Run the configured jobs: snapshot, retention, compact, verify, index, record |
 | `strata status` | Last attempt and last success of every job |
 | `strata ls [-s SEL] [-l] [-H] [-t [-L N]] [PATH]` | List a folder: short, long, tree |
