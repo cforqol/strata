@@ -82,7 +82,7 @@ func (s Schedule) Validate() error {
 	if err := ValidateCalendar(s.VerifyCalendar); err != nil {
 		return err
 	}
-	if s.RandomDelay <= 0 || s.RandomDelay > 24*time.Hour {
+	if s.RandomDelay < time.Second || s.RandomDelay > 24*time.Hour {
 		return errors.New("the random delay must be between 1 second and 24 hours (it keeps clients from running at the same moment)")
 	}
 	if s.MinBattery < 0 || s.MinBattery > 100 {
@@ -126,7 +126,9 @@ func (s Schedule) Units() (map[string]string, error) {
 	s = s.WithDefaults()
 	service := func(desc string, verb []string, battery bool) string {
 		var b strings.Builder
-		b.WriteString("[Unit]\nDescription=" + desc + "\nWants=network-online.target\nAfter=network-online.target\n\n[Service]\nType=oneshot\n")
+		// A user manager has no network-online.target, so no ordering is stated: the run
+		// itself probes the destination and a missed run fires again (Persistent).
+		b.WriteString("[Unit]\nDescription=" + desc + "\n\n[Service]\nType=oneshot\n")
 		b.WriteString("Nice=19\nIOSchedulingClass=idle\nCPUSchedulingPolicy=idle\n")
 		if battery && s.MinBattery > 0 {
 			// ExecCondition: exit status 1-254 skips the run without marking the unit failed.

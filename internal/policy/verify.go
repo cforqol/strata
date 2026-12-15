@@ -29,6 +29,9 @@ var Cadence = map[Tier]time.Duration{
 	TierDrill:     7 * 24 * time.Hour,
 }
 
+// RetryAfterFailure is how soon a failed tier is due again.
+const RetryAfterFailure = 24 * time.Hour
+
 // VerifyState is what is remembered about one tier.
 type VerifyState struct {
 	LastRun time.Time `json:"last_run"`
@@ -44,7 +47,11 @@ type VerifyState struct {
 func Due(st State, now time.Time) []Tier {
 	due := map[Tier]bool{}
 	for t, iv := range Cadence {
-		last := st.Verify[string(t)].LastRun
+		vs := st.Verify[string(t)]
+		last := vs.LastRun
+		if vs.Result == ResultFailed && iv > RetryAfterFailure {
+			iv = RetryAfterFailure // a failing check is tried again within a day
+		}
 		if last.IsZero() || now.Sub(last) >= iv {
 			due[t] = true
 		}
@@ -95,7 +102,6 @@ func (v *Verifier) now() time.Time {
 // run (finished tiers stay recorded).
 func (v *Verifier) Run(ctx context.Context, tiers []Tier) []TierResult {
 	var out []TierResult
-	st, _ := v.State.Load()
 	for _, t := range tiers {
 		if ctx.Err() != nil {
 			break
@@ -115,20 +121,33 @@ func (v *Verifier) Run(ctx context.Context, tiers []Tier) []TierResult {
 		default:
 			continue
 		}
+		if ctx.Err() != nil {
+			break // an interrupted check says nothing about the repository: record and report nothing
+		}
 		end := v.now()
 		r := TierResult{Tier: t, Result: ResultOK, Err: err, Elapsed: end.Sub(start)}
-		vs := st.Verify[string(t)]
-		vs.LastRun, vs.Error = end.UTC(), ""
 		if err != nil {
-			r.Result, vs.Result, vs.Error = ResultFailed, ResultFailed, Excerpt(err.Error())
-		} else {
-			vs.Result, vs.LastOK = ResultOK, end.UTC()
+			r.Result = ResultFailed
 		}
-		if st.Verify == nil {
-			st.Verify = map[string]VerifyState{}
-		}
-		st.Verify[string(t)] = vs
-		_ = v.State.Save(st) // advisory record; after every tier so an interruption keeps finished work
+		_ = v.State.Update(func(st *State) { // advisory record; after every tier so an interruption keeps finished work
+			if st.Verify == nil {
+				st.Verify = map[string]VerifyState{}
+			}
+			apply := func(tier Tier, e error) {
+				vs := st.Verify[string(tier)]
+				vs.LastRun, vs.Error = end.UTC(), ""
+				if e != nil {
+					vs.Result, vs.Error = ResultFailed, Excerpt(e.Error())
+				} else {
+					vs.Result, vs.LastOK = ResultOK, end.UTC()
+				}
+				st.Verify[string(tier)] = vs
+			}
+			apply(t, err)
+			if t == TierFull && err == nil {
+				apply(TierStructure, nil) // reading everything includes the structure check
+			}
+		})
 		out = append(out, r)
 	}
 	return out

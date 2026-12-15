@@ -266,7 +266,7 @@ func (r *Runner) Run(ctx context.Context, jobs []Job) (Report, error) {
 		rep.Jobs = append(rep.Jobs, res)
 		r.record(&state, j, res)
 		// Save after every job so an interruption never loses finished work.
-		if err := r.State.Save(state); err != nil {
+		if err := r.saveJob(state, j.Name); err != nil {
 			rep.warn("could not save the run record: %s", Excerpt(err.Error()))
 		}
 		switch res.Result {
@@ -326,7 +326,7 @@ func (r *Runner) Run(ctx context.Context, jobs []Job) (Report, error) {
 	}
 
 	// 9. Record.
-	if err := r.State.Save(state); err != nil {
+	if err := r.saveJobs(state, jobs); err != nil {
 		rep.stage(StageRecord, StageFailed, Excerpt(err.Error()))
 		rep.warn("could not save the run record: %s", Excerpt(err.Error()))
 	} else {
@@ -344,6 +344,21 @@ func (r *Runner) hook(ctx context.Context, argv []string) error {
 	ctx, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
 	return r.Hooks(ctx, argv)
+}
+
+func (r *Runner) saveJob(state State, name string) error {
+	js := state.Jobs[name]
+	return r.State.Update(func(s *State) { s.Jobs[name] = js })
+}
+
+func (r *Runner) saveJobs(state State, jobs []Job) error {
+	return r.State.Update(func(s *State) {
+		for _, j := range jobs {
+			if js, ok := state.Jobs[j.Name]; ok {
+				s.Jobs[j.Name] = js
+			}
+		}
+	})
 }
 
 func (r *Runner) where() string {

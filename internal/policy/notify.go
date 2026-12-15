@@ -88,7 +88,7 @@ func (nt *Notifier) Notify(ctx context.Context, n Notification) Result {
 	}
 	st, _ := nt.State.Load()
 	if iv, ok := throttles[n.Event]; ok {
-		if last, seen := st.Notified[string(n.Event)]; seen && n.At.Sub(last) < iv {
+		if last, seen := st.Notified[string(n.Event)]; seen && n.At.Sub(last) >= 0 && n.At.Sub(last) < iv {
 			res.Throttled = true
 			return res
 		}
@@ -104,11 +104,13 @@ func (nt *Notifier) Notify(ctx context.Context, n Notification) Result {
 		res.Alerted = true
 	}
 	if res.Alerted {
-		if st.Notified == nil {
-			st.Notified = map[string]time.Time{}
-		}
-		st.Notified[string(n.Event)] = n.At.UTC()
-		if err := nt.State.Save(st); err != nil && nt.Log != nil {
+		at := n.At.UTC()
+		if err := nt.State.Update(func(s *State) {
+			if s.Notified == nil {
+				s.Notified = map[string]time.Time{}
+			}
+			s.Notified[string(n.Event)] = at
+		}); err != nil && nt.Log != nil {
 			nt.Log.Warn("could not record the notification time", "err", err)
 		}
 	}

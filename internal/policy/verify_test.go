@@ -46,6 +46,10 @@ func TestDueFollowsTheCadence(t *testing.T) {
 	if got := Due(st, now); len(got) != 0 {
 		t.Fatalf("a failure is not retried hourly: %v", got)
 	}
+	st.Verify[string(TierFull)] = VerifyState{LastRun: now.Add(-25 * time.Hour), Result: ResultFailed}
+	if got := Due(st, now); !reflect.DeepEqual(got, []Tier{TierFull}) {
+		t.Fatalf("a failed check is tried again after a day, not after a month: %v", got)
+	}
 	if Cadence[TierStructure] != 7*24*time.Hour || Cadence[TierFull] != 30*24*time.Hour || Cadence[TierDrill] != 7*24*time.Hour {
 		t.Error("plan 16: weekly structure, monthly full, weekly drill")
 	}
@@ -103,7 +107,7 @@ func TestVerifierRunsRecordsAndContinues(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	repo.calls = nil
 	v.Drill = func(context.Context) error { cancel(); return nil }
-	if res := v.Run(ctx, []Tier{TierDrill, TierStructure}); len(res) != 1 || len(repo.calls) != 0 {
+	if res := v.Run(ctx, []Tier{TierDrill, TierStructure}); len(res) != 0 || len(repo.calls) != 0 {
 		t.Fatalf("%+v %v", res, repo.calls)
 	}
 	// Verification results also reach the cadence.
@@ -120,4 +124,67 @@ func containsTier(ts []Tier, t Tier) bool {
 		}
 	}
 	return false
+}
+
+func TestInterruptedCheckIsNotRecordedAsFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	repo := &cancelRepo{cancel: cancel}
+	v := &Verifier{Repo: repo, State: StateStore{Path: filepath.Join(t.TempDir(), "s.json")}}
+	if res := v.Run(ctx, []Tier{TierFull}); len(res) != 0 {
+		t.Fatalf("%+v", res)
+	}
+	if st, _ := v.State.Load(); len(st.Verify) != 0 {
+		t.Fatalf("an interrupted check must leave no record: %+v", st.Verify)
+	}
+}
+
+type cancelRepo struct{ cancel func() }
+
+func (c *cancelRepo) CheckRepository(context.Context) error { return nil }
+func (c *cancelRepo) CheckFull(context.Context) error {
+	c.cancel()
+	return context.Canceled
+}
+
+func TestFullSuccessAlsoCountsAsStructure(t *testing.T) {
+	v := &Verifier{Repo: &fakeVerifyRepo{}, State: StateStore{Path: filepath.Join(t.TempDir(), "s.json")}}
+	v.Run(context.Background(), []Tier{TierFull})
+	st, _ := v.State.Load()
+	if st.Verify["structure"].LastOK.IsZero() {
+		t.Fatalf("%+v", st.Verify)
+	}
+}
+
+func TestStateUpdatesMergeInsteadOfOverwriting(t *testing.T) {
+	s := StateStore{Path: filepath.Join(t.TempDir(), "s.json")}
+	if err := s.Update(func(st *State) { st.Jobs["a"] = JobState{Job: "a"} }); err != nil {
+		t.Fatal(err)
+	}
+	stale, _ := s.Load()
+	if err := s.Update(func(st *State) { st.Verify = map[string]VerifyState{"full": {Result: ResultOK}} }); err != nil {
+		t.Fatal(err)
+	}
+	// A writer holding a stale copy changes only its own key.
+	if err := s.Update(func(st *State) { st.Jobs["b"] = stale.Jobs["a"] }); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Load()
+	if len(got.Jobs) != 2 || got.Verify["full"].Result != ResultOK {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestFailedTierIsDueAgainWithinADay(t *testing.T) {
+	st := State{Verify: map[string]VerifyState{
+		"full":      {LastRun: t0.Add(-25 * time.Hour), Result: ResultFailed},
+		"structure": {LastRun: t0.Add(-time.Hour), Result: ResultOK},
+		"drill":     {LastRun: t0.Add(-time.Hour), Result: ResultOK},
+	}}
+	if got := Due(st, t0); !reflect.DeepEqual(got, []Tier{TierFull}) {
+		t.Fatalf("a failed full check is retried after a day: %v", got)
+	}
+	st.Verify["full"] = VerifyState{LastRun: t0.Add(-25 * time.Hour), Result: ResultOK}
+	if got := Due(st, t0); len(got) != 0 {
+		t.Fatalf("a successful one waits for the cadence: %v", got)
+	}
 }

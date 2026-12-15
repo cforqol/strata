@@ -170,7 +170,7 @@ func TestScheduleCheckBattery(t *testing.T) {
 	if code := h.run("schedule", "check", "--min-battery", "3"); code != ExitOK {
 		t.Fatalf("above threshold: %d", code)
 	}
-	if code := h.run("schedule", "check", "x"); code != ExitConfig {
+	if code := h.run("schedule", "check", "x"); code != 255 {
 		t.Fatalf("args: %d", code)
 	}
 }

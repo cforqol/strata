@@ -24,7 +24,6 @@ func TestScheduleUnitsFollowThePlan(t *testing.T) {
 	}
 	svc, tm := units["strata-run.service"], units["strata-run.timer"]
 	for _, want := range []string{
-		"Wants=network-online.target", "After=network-online.target", // waits for the network
 		"Type=oneshot", "Nice=19", "IOSchedulingClass=idle", "CPUSchedulingPolicy=idle", // never degrades interactive use
 		`ExecStart="/usr/bin/strata" "--config" "/home/u/.config/strata/config.toml" "run"`,
 		`ExecCondition="/usr/bin/strata" "--config" "/home/u/.config/strata/config.toml" "schedule" "check" "--min-battery" "20"`,

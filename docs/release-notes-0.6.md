@@ -4,7 +4,7 @@ Unattended and trustworthy: scheduling, diagnosis, verification and notification
 
 ## Features
 - `strata schedule install|show|remove`: systemd user timers (no daemon) that are persistent, run at
-  idle priority, wait for the network, add a random delay and skip below a battery threshold; the
+  idle priority, add a random delay and skip below a battery threshold; the
   configuration file is never rewritten (#32, ADR 0016).
 - `strata diagnose`: read-only health check across repository, index drift, jobs, verification and
   schedule, naming the maintenance command that fixes each finding (#33).
@@ -14,7 +14,7 @@ Unattended and trustworthy: scheduling, diagnosis, verification and notification
   verification failure once per day, success silent; the webhook address is never printed (#35).
 
 ## Known issues and deferred
-- Scheduling is systemd only. The desktop channel needs `notify-send`.
+- Scheduling is systemd only; user timers need `loginctl enable-linger` to fire while logged out. The desktop channel needs `notify-send`.
 
 ## Upgrade / rollback
 No migration. New optional `[notify]` configuration table (`desktop`, `webhook`). Remove the schedule

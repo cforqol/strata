@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/cforqol/strata/internal/policy"
 )
@@ -72,8 +73,8 @@ func (a *App) scheduleInstall(ctx context.Context, cfgPath string, args []string
 		_, _ = fmt.Fprint(a.Err, scheduleUsage)
 		return ExitConfig
 	}
-	if *delay <= 0 {
-		a.fail(errors.New("the random delay must be greater than zero: it keeps clients from starting at the same moment"))
+	if *delay < time.Second {
+		a.fail(errors.New("the random delay must be at least one second: it keeps clients from starting at the same moment"))
 		return ExitConfig
 	}
 	cfg, err := a.LoadConfig(cfgPath)
@@ -156,6 +157,10 @@ func (a *App) scheduleShow(args []string) int {
 		return ExitConfig
 	}
 	dir := a.unitDir()
+	if dir == "" {
+		a.fail(errors.New("cannot determine the systemd user unit directory"))
+		return ExitConfig
+	}
 	read := func(name string) string {
 		b, err := os.ReadFile(filepath.Join(dir, name)) // #nosec G304 -- fixed unit names inside the user unit directory
 		if err != nil {
@@ -193,6 +198,10 @@ func (a *App) scheduleRemove(ctx context.Context, args []string) int {
 		return ExitConfig
 	}
 	dir := a.unitDir()
+	if dir == "" {
+		a.fail(errors.New("cannot determine the systemd user unit directory"))
+		return ExitConfig
+	}
 	_ = a.sysctl(ctx, "disable", "--now", policy.RunUnit+".timer", policy.VerifyUnit+".timer") // best effort: it may not be enabled
 	removed := []string{}
 	for _, n := range []string{policy.RunUnit + ".timer", policy.RunUnit + ".service", policy.VerifyUnit + ".timer", policy.VerifyUnit + ".service"} {
@@ -224,7 +233,7 @@ func (a *App) scheduleCheck(args []string) int {
 	minBat := fs.Int("min-battery", policy.DefaultMinBattery, "")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		_, _ = fmt.Fprint(a.Err, scheduleUsage)
-		return ExitConfig
+		return 255 // systemd reads 1-254 as "skip this run": a broken check must fail the unit instead
 	}
 	dir := "/sys/class/power_supply"
 	if a.PowerDir != nil {

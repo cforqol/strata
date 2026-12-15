@@ -97,6 +97,9 @@ func (a *App) verifyCmd(ctx context.Context, b Backend, args []string) int {
 			return ExitRepo
 		}
 		if !got {
+			if a.json {
+				return a.emitJSON("verify", map[string]any{"skipped": "another strata run is active", "tiers": []any{}, "exit_code": ExitOK})
+			}
 			_, _ = fmt.Fprintln(a.Out, "another strata run is active; try again later")
 			return ExitOK
 		}
@@ -117,6 +120,9 @@ func (a *App) verifyCmd(ctx context.Context, b Backend, args []string) int {
 	}
 	vf := &policy.Verifier{Repo: v.VerifyRepo(), State: store, Now: a.Now,
 		Drill: func(ctx context.Context) error {
+			if snaps, err := b.Snapshots(ctx); err == nil && len(snaps) == 0 {
+				return nil // nothing to restore yet; not a verification failure
+			}
 			rep, err := a.runDrill(ctx, b, "", 3, 0)
 			if err != nil {
 				return err
@@ -136,7 +142,7 @@ func (a *App) verifyCmd(ctx context.Context, b Backend, args []string) int {
 			failed = append(failed, string(r.Tier)+": "+policy.Excerpt(r.Err.Error()))
 		}
 	}
-	if len(failed) > 0 {
+	if len(failed) > 0 && ctx.Err() == nil {
 		a.deliver(ctx, a.cur.Config, []policy.Notification{{Event: policy.EventVerifyFailure, At: a.Now(),
 			Title: "strata: repository verification failed", Body: policy.Excerpt(strings.Join(failed, "; "))}})
 	}
