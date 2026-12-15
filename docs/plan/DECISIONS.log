@@ -9,3 +9,5 @@
 2026-12-15T19:00Z policy: run sequence with injected collaborators, exit code = worst outcome, retention scoped by job-name prefix (ADR 0014)
 2026-12-15T19:10Z wake relay sends via ssh and wakeonlan on the relay host; capacity measured for local repositories only (ADR 0014)
 2026-12-15T21:00Z shell: own line editor over x/sys/unix raw mode instead of a readline dependency; lexical cd; no expansion (ADR 0015)
+2026-12-15T23:00Z schedule: systemd user units, battery via ExecCondition, no config rewrite (ADR 0016)
+2026-12-15T23:10Z notify: unreachable 6h and verification 24h throttles persisted in the run record; webhook never printed (ADR 0016)

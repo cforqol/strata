@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+id: FEAT-005
+name: Scheduling, diagnosis, verification cadence, notifications
+status: implemented
+version: 0.6.0
+tickets: [32, 33, 34, 35]
+description: systemd timer units for runs and verification, a read-only diagnosis with fix hints, tiered verification on a cadence, and throttled notifications (journal, desktop, webhook).
+commands:
+  - strata schedule install|show|remove|check
+  - strata diagnose
+  - strata verify [--due|--structure|--full|--drill]
+verification:
+  - Unit rendering tested for the plan's properties, quoting and hostile input; install, show and remove tested with a fake systemctl; the configuration file is proven untouched.
+  - Battery decisions tested against fake power-supply directories.
+  - Cadence tested over every tier boundary; real borg end to end for structure, full and drill, JSON, and diagnose.
+  - Notification routing and throttles tested with an injected clock, including persistence across processes; webhook tested against a local server (payload, no address in errors, no redirects).
+limitations:
+  - Scheduling is systemd only.
+  - The desktop channel needs notify-send.

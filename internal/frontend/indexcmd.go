@@ -427,58 +427,11 @@ func (a *App) drillCmd(ctx context.Context, b Backend, args []string) int {
 		_, _ = fmt.Fprintln(a.Err, "usage: strata drill [-s SEL] [-n FILES_PER_SIZE_CLASS] [--seed N]")
 		return ExitConfig
 	}
-	ib, _, err := a.prepareIndex(ctx, b)
+	rep, err := a.runDrill(ctx, b, *sel, *per, *seed)
 	if err != nil {
 		return a.failCode(err)
 	}
-	sn, err := core.SelectSnapshot(ctx, b, *sel, a.selectorEnv())
-	if err != nil {
-		return a.failCode(err)
-	}
-	st := ib.IndexFS().Store()
-	if !st.Complete(ctx, sn.Name) {
-		if !a.json {
-			_, _ = fmt.Fprintf(a.Err, "strata: reading snapshot %s to choose a sample (slow once)...\n", sanitizeName(sn.Name))
-		}
-		if _, err := st.IndexSnapshot(ctx, ib.IndexSource(), sn); err != nil {
-			return a.failCode(err)
-		}
-	}
-	if *seed == 0 {
-		*seed = a.Now().UTC().Unix() / 86400
-	}
-	items, err := st.Sample(ctx, sn.Name, *per, *seed)
-	if err != nil {
-		return a.failCode(err)
-	}
-	tmpBase := os.TempDir()
-	if a.TempDir != nil {
-		tmpBase = a.TempDir()
-	}
-	tmp, err := os.MkdirTemp(tmpBase, "strata-drill-")
-	if err != nil {
-		return a.failCode(err)
-	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-
-	var failures []drillFailure
-	var bytesChecked int64
-	checked := 0
-	for i, it := range items {
-		if err := ctx.Err(); err != nil {
-			return a.failCode(err)
-		}
-		dest := filepath.Join(tmp, strconv.Itoa(i))
-		if err := os.Mkdir(dest, 0o700); err != nil {
-			return a.failCode(err)
-		}
-		if reason := a.drillOne(ctx, b, sn, it.Node, dest); reason != "" {
-			failures = append(failures, drillFailure{Path: it.Node.Path, Reason: reason})
-		} else {
-			bytesChecked += it.Node.Size
-		}
-		checked++
-	}
+	sn, failures, bytesChecked, checked := rep.Snap, rep.Failures, rep.Bytes, rep.Checked
 	ok := len(failures) == 0
 	if a.json {
 		code := a.emitJSON("drill", map[string]any{"snapshot": jsonSnap(sn), "checked": checked, "bytes": bytesChecked,
@@ -501,6 +454,75 @@ func (a *App) drillCmd(ctx context.Context, b Backend, args []string) int {
 	}
 	_, _ = fmt.Fprintf(a.Out, "FAILED: %d of %d file(s) did not restore correctly\n", len(failures), checked)
 	return ExitRepo
+}
+
+// drillReport is the outcome of a restore drill.
+type drillReport struct {
+	Snap     core.Snapshot
+	Checked  int
+	Bytes    int64
+	Failures []drillFailure
+}
+
+// runDrill restores a size-stratified sample of snapshot sel into a private
+// temporary directory and verifies it (plan 16). A returned error means the
+// drill itself could not run; verification failures are in the report.
+func (a *App) runDrill(ctx context.Context, b Backend, sel string, per int, seed int64) (drillReport, error) {
+	var rep drillReport
+	ib, _, err := a.prepareIndex(ctx, b)
+	if err != nil {
+		return rep, err
+	}
+	sn, err := core.SelectSnapshot(ctx, b, sel, a.selectorEnv())
+	if err != nil {
+		return rep, err
+	}
+	st := ib.IndexFS().Store()
+	if !st.Complete(ctx, sn.Name) {
+		if !a.json {
+			_, _ = fmt.Fprintf(a.Err, "strata: reading snapshot %s to choose a sample (slow once)...\n", sanitizeName(sn.Name))
+		}
+		if _, err := st.IndexSnapshot(ctx, ib.IndexSource(), sn); err != nil {
+			return rep, err
+		}
+	}
+	if seed == 0 {
+		seed = a.Now().UTC().Unix() / 86400
+	}
+	items, err := st.Sample(ctx, sn.Name, per, seed)
+	if err != nil {
+		return rep, err
+	}
+	tmpBase := os.TempDir()
+	if a.TempDir != nil {
+		tmpBase = a.TempDir()
+	}
+	tmp, err := os.MkdirTemp(tmpBase, "strata-drill-")
+	if err != nil {
+		return rep, err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+
+	var failures []drillFailure
+	var bytesChecked int64
+	checked := 0
+	for i, it := range items {
+		if err := ctx.Err(); err != nil {
+			return rep, err
+		}
+		dest := filepath.Join(tmp, strconv.Itoa(i))
+		if err := os.Mkdir(dest, 0o700); err != nil {
+			return rep, err
+		}
+		if reason := a.drillOne(ctx, b, sn, it.Node, dest); reason != "" {
+			failures = append(failures, drillFailure{Path: it.Node.Path, Reason: reason})
+		} else {
+			bytesChecked += it.Node.Size
+		}
+		checked++
+	}
+	rep.Snap, rep.Checked, rep.Bytes, rep.Failures = sn, checked, bytesChecked, failures
+	return rep, nil
 }
 
 func nonNilF(f []drillFailure) []drillFailure {

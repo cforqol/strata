@@ -41,6 +41,10 @@ type JobState struct {
 type State struct {
 	Version int                 `json:"version"`
 	Jobs    map[string]JobState `json:"jobs"`
+	// Notified remembers when each throttled event was last delivered (plan 17).
+	Notified map[string]time.Time `json:"notified,omitempty"`
+	// Verify remembers the verification tiers (plan 16).
+	Verify map[string]VerifyState `json:"verify,omitempty"`
 }
 
 // ErrCorruptState means the file could not be read; the returned State is

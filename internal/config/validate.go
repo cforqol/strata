@@ -5,6 +5,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -12,9 +13,15 @@ import (
 )
 
 type rawFile struct {
-	Destination *rawDest  `toml:"destination"`
-	Index       *rawIndex `toml:"index"`
-	Job         []rawJob  `toml:"job"`
+	Destination *rawDest   `toml:"destination"`
+	Index       *rawIndex  `toml:"index"`
+	Notify      *rawNotify `toml:"notify"`
+	Job         []rawJob   `toml:"job"`
+}
+
+type rawNotify struct {
+	Desktop *bool   `toml:"desktop"`
+	Webhook *string `toml:"webhook"`
 }
 
 type rawDest struct {
@@ -92,6 +99,18 @@ func Parse(src []byte, file string, env Env) (*Config, error) {
 		}
 	}
 	cfg.Index = idx
+	if raw.Notify != nil {
+		if raw.Notify.Desktop != nil {
+			cfg.Notify.Desktop = *raw.Notify.Desktop
+		}
+		if raw.Notify.Webhook != nil {
+			if err := checkWebhook(*raw.Notify.Webhook); err != nil {
+				// The address may hold a secret token: it is never echoed.
+				return nil, v.fail("notify", 0, "webhook", "%v", err)
+			}
+			cfg.Notify.Webhook = *raw.Notify.Webhook
+		}
+	}
 	seen := map[string]bool{}
 	for i, rj := range raw.Job {
 		j, err := v.job(i, rj)
@@ -105,6 +124,24 @@ func Parse(src []byte, file string, env Env) (*Config, error) {
 		cfg.Jobs = append(cfg.Jobs, j)
 	}
 	return cfg, nil
+}
+
+// checkWebhook accepts https addresses, and http only for loopback hosts.
+func checkWebhook(raw string) error {
+	if raw == "" || len(raw) > 2000 || strings.ContainsAny(raw, "\x00\r\n \t") {
+		return fmt.Errorf("webhook must be a single URL")
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("webhook must be a valid URL")
+	}
+	switch h := u.Hostname(); {
+	case u.Scheme == "https":
+	case u.Scheme == "http" && (h == "localhost" || h == "127.0.0.1" || h == "::1"):
+	default:
+		return fmt.Errorf("webhook must use https (plain http is allowed only for localhost)")
+	}
+	return nil
 }
 
 func isAbs(p string) bool { return strings.HasPrefix(p, "/") }

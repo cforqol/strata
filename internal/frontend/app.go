@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"time"
 
@@ -81,6 +82,10 @@ type App struct {
 	Dial            func(ctx context.Context, addr string) error     // reachability probe of a remote destination
 	RunCmd          func(ctx context.Context, argv []string) error   // runs hooks and the wake relay (argv, never a shell)
 	Sleep           func(ctx context.Context, d time.Duration) error // waits between wake polls
+	UnitDir         func() string                                    // systemd user unit directory
+	Exe             func() (string, error)                           // path of this executable, for the unit files
+	PowerDir        func() string                                    // kernel power-supply directory
+	HTTP            *http.Client                                     // webhook client; nil means one with a 10 s timeout
 	In              io.Reader                                        // standard input of the interactive shell
 	Raw             func(in io.Reader) (on func() func(), ok bool)   // puts a terminal in raw mode; nil disables line editing
 	Version, Commit string
@@ -104,6 +109,8 @@ func New(out, errw io.Writer, version, commit string) *App {
 		IndexPath:  func() string { return config.DefaultEnv().DefaultIndexPath() },
 		Spawn:      spawnDetached,
 		In:         os.Stdin, Raw: rawTerminal,
+		UnitDir:   func() string { return config.DefaultEnv().UnitDir() },
+		Exe:       func() (string, error) { p, err := os.Executable(); return p, err },
 		StatePath: func() string { return config.DefaultEnv().DefaultStatePath() },
 		LockPath:  func() string { return config.DefaultEnv().DefaultLockPath() },
 		Version:   version, Commit: commit}
@@ -118,6 +125,9 @@ type borgBackend struct {
 // IndexFS and IndexSource let the index commands reach the index.
 func (b borgBackend) IndexFS() *index.FS        { return b.idx }
 func (b borgBackend) IndexSource() index.Source { return b.cl }
+
+// VerifyRepo hands the policy layer the engine's checks.
+func (b borgBackend) VerifyRepo() policy.VerifyRepo { return b.cl }
 
 // PolicyRepo hands the policy layer the engine operations a run needs.
 func (b borgBackend) PolicyRepo() policy.Repo { return b.cl }
@@ -183,6 +193,9 @@ Backup
   run [--job A,B]                   run the configured jobs now (snapshot, retention, verify)
   run [--name N] PATH...            back up PATHs into a new snapshot now (ad hoc)
   status                            last attempt and last success of every job
+  diagnose                          read-only health check with the command that fixes each finding
+  verify [--due|--structure|--full|--drill]   check the repository (weekly structure, monthly full, weekly restore drill)
+  schedule install|show|remove      systemd timers for runs and verification (strata schedule -h)
   shell                             interactive session: cd, ls, snapshot switching, Tab completion
   init --repo-path PATH ...         one-time setup; writes the config once (strata init -h)
 
@@ -234,6 +247,9 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	if cmd == "init" {
 		return a.initCmd(ctx, a.configPath(*cfgFlag), cargs, log)
 	}
+	if cmd == "schedule" {
+		return a.scheduleCmd(ctx, a.configPath(*cfgFlag), cargs)
+	}
 	var run func(context.Context, Backend, []string) int
 	switch cmd {
 	case "list":
@@ -258,6 +274,10 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		run = a.indexCmd
 	case "status":
 		run = a.statusCmd
+	case "verify":
+		run = a.verifyCmd
+	case "diagnose":
+		run = a.diagnoseCmd
 	case "shell", "sh":
 		run = a.shellCmd
 	default:
