@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+id: FEAT-004
+name: Interactive shell
+status: implemented
+version: 0.5.0
+tickets: [31]
+description: A persistent session with snapshot and folder in the prompt, directory navigation, snapshot switching, tab completion and retrieval, built on the same operations as the discrete commands.
+commands:
+  - strata shell
+verification:
+  - Tokenizer, lexical path resolution and command rewriting tested including hostile names.
+  - Completion tested for commands, flags, folders, files, snapshots and escaped names that round-trip through the tokenizer.
+  - Line editor tested with scripted key streams (editing, history, Tab, Ctrl-C and Ctrl-D).
+  - Whole sessions run against an in-memory repository, in script mode and through the interactive loop with a fake terminal.
+  - Smoke-tested on a real pseudo-terminal against a real borg repository (completion, cd, ls, exit status).
+limitations:
+  - No globbing, pipes or aliases by design; mount is a later milestone.

@@ -81,6 +81,8 @@ type App struct {
 	Dial            func(ctx context.Context, addr string) error     // reachability probe of a remote destination
 	RunCmd          func(ctx context.Context, argv []string) error   // runs hooks and the wake relay (argv, never a shell)
 	Sleep           func(ctx context.Context, d time.Duration) error // waits between wake polls
+	In              io.Reader                                        // standard input of the interactive shell
+	Raw             func(in io.Reader) (on func() func(), ok bool)   // puts a terminal in raw mode; nil disables line editing
 	Version, Commit string
 
 	json bool     // --json for the current Run
@@ -101,9 +103,10 @@ func New(out, errw io.Writer, version, commit string) *App {
 		ConfigPath: func() string { return config.DefaultEnv().DefaultConfigPath() },
 		IndexPath:  func() string { return config.DefaultEnv().DefaultIndexPath() },
 		Spawn:      spawnDetached,
-		StatePath:  func() string { return config.DefaultEnv().DefaultStatePath() },
-		LockPath:   func() string { return config.DefaultEnv().DefaultLockPath() },
-		Version:    version, Commit: commit}
+		In:         os.Stdin, Raw: rawTerminal,
+		StatePath: func() string { return config.DefaultEnv().DefaultStatePath() },
+		LockPath:  func() string { return config.DefaultEnv().DefaultLockPath() },
+		Version:   version, Commit: commit}
 }
 
 type borgBackend struct {
@@ -180,6 +183,7 @@ Backup
   run [--job A,B]                   run the configured jobs now (snapshot, retention, verify)
   run [--name N] PATH...            back up PATHs into a new snapshot now (ad hoc)
   status                            last attempt and last success of every job
+  shell                             interactive session: cd, ls, snapshot switching, Tab completion
   init --repo-path PATH ...         one-time setup; writes the config once (strata init -h)
 
 SEL is a snapshot selector: @latest (default), @2024-11-20, @2024-11-20T15:04, @~3d, or a snapshot name.
@@ -254,6 +258,8 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		run = a.indexCmd
 	case "status":
 		run = a.statusCmd
+	case "shell", "sh":
+		run = a.shellCmd
 	default:
 		a.fail(fmt.Errorf("unknown command %q", cmd))
 		_, _ = fmt.Fprint(a.Err, usage)

@@ -5,7 +5,7 @@ layers:
   adapter: Runs borg via argv (no shell), parses JSON output, validates records, normalizes errors, manages locks.
   core: Virtual filesystem (snapshots, nodes, versions, changes, streams). Direct implementation queries borg each time.
   policy: Jobs, run sequence, retention, availability and wake, state, recovery (scheduling in 0.6.0; core never imports it).
-  frontend: CLI (list, cat, run, ls, get, open, init, find, history, drill, index).
+  frontend: CLI (list, cat, run, ls, get, open, init, find, history, drill, index, run jobs, status, shell).
 rules:
   - id: LOGIC-001
     rule: Core and adapter never import policy or frontend; enforced by internal/arch.
@@ -35,3 +35,7 @@ rules:
     rule: Hooks and the wake relay run as argument lists, never through a shell.
   - id: LOGIC-014
     rule: The run record is advisory, written atomically, and a failed attempt never erases the last success.
+  - id: LOGIC-015
+    rule: The shell resolves paths lexically and never leaves the snapshot; its input is tokenized as data and never expanded or executed.
+  - id: LOGIC-016
+    rule: The terminal is in raw mode only while a line is edited and is always restored.
