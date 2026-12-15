@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -27,7 +28,9 @@ type Fixture struct {
 	Bin  string   // absolute path of the borg binary
 	Repo string   // repository path
 	Env  []string // environment for borg invocations (appended to os.Environ)
-	t    testing.TB
+
+	Passphrase string // empty for unencrypted repositories
+	t          testing.TB
 }
 
 // Look returns the borg binary path or "" when it is unavailable.
@@ -56,12 +59,16 @@ func skipOrFail(t testing.TB, bin string, required bool) bool {
 // New creates an empty unencrypted repository.
 func New(t testing.TB) *Fixture {
 	t.Helper()
+	return build(t, t.TempDir(), "")
+}
+
+func build(t testing.TB, base, passphrase string) *Fixture {
+	t.Helper()
 	bin := Look()
 	if skipOrFail(t, bin, os.Getenv(RequireEnv) == "1") {
 		return nil
 	}
-	base := t.TempDir()
-	f := &Fixture{Bin: bin, Repo: filepath.Join(base, "repo"), t: t}
+	f := &Fixture{Bin: bin, Repo: filepath.Join(base, "repo"), Passphrase: passphrase, t: t}
 	f.Env = []string{
 		"BORG_BASE_DIR=" + filepath.Join(base, "borg"),
 		"BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes",
@@ -69,8 +76,69 @@ func New(t testing.TB) *Fixture {
 		"BORG_HOSTNAME_IS_UNIQUE=yes",
 		"TZ=UTC", // deterministic timestamps in borg's human output
 	}
-	f.Run("init", "--encryption=none", f.Repo)
+	if passphrase == "" {
+		f.Run("init", "--encryption=none", f.Repo)
+	} else {
+		// Test-only: the fixture, not strata, uses a plain env passphrase.
+		f.Env = append(f.Env, "BORG_PASSPHRASE="+passphrase)
+		f.Run("init", "--encryption=repokey", f.Repo)
+	}
 	return f
+}
+
+var (
+	mu     sync.Mutex
+	shared = map[string]*Fixture{}
+	dirs   []string
+)
+
+// EncryptedPassphrase is the passphrase of the SharedEncrypted repository.
+const EncryptedPassphrase = "correct horse battery staple"
+
+// Shared returns a process-wide read-only repository holding the Standard
+// snapshots. Borg costs about a second per call, so tests that only read
+// share one. Call Cleanup from TestMain.
+func Shared(t testing.TB) *Fixture { return sharedFixture(t, "plain", "") }
+
+// SharedEncrypted is Shared with an encrypted repository (EncryptedPassphrase).
+func SharedEncrypted(t testing.TB) *Fixture {
+	return sharedFixture(t, "enc", EncryptedPassphrase)
+}
+
+func sharedFixture(t testing.TB, key, pass string) *Fixture {
+	t.Helper()
+	mu.Lock()
+	defer mu.Unlock()
+	if f, ok := shared[key]; ok {
+		c := *f
+		c.t = t
+		return &c
+	}
+	if Look() == "" {
+		skipOrFail(t, "", os.Getenv(RequireEnv) == "1")
+		return nil
+	}
+	base, err := os.MkdirTemp("", "strata-borgtest-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs = append(dirs, base)
+	f := build(t, base, pass)
+	f.Standard()
+	shared[key] = f
+	c := *f
+	c.t = t
+	return &c
+}
+
+// Cleanup removes shared repositories; call it from TestMain.
+func Cleanup() {
+	mu.Lock()
+	defer mu.Unlock()
+	for _, d := range dirs {
+		_ = os.RemoveAll(d)
+	}
+	dirs, shared = nil, map[string]*Fixture{}
 }
 
 // Run executes borg with argv (never a shell) and fails the test on error.
@@ -130,6 +198,8 @@ func (f *Fixture) Standard() []string {
 		"docs/back`tick`.txt":   "b",
 		"docs/new\nline.txt":    "n",
 		"docs/old-only.txt":     "gone later",
+		"pat[a]*/x?.txt":        "glob chars",
+		"docs/re:literal.txt":   "style prefix",
 		"big/data.bin":          "0123456789",
 	})
 	f.Archive("snap-2", base.Add(24*time.Hour), map[string]string{
