@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+phase: execute
+milestone: 0.1.0
+branch: 0.1.0
+tickets:
+  done: [1, 2, 3, 4, 5, 6, 7, 8]
+  queue: []
+  parked: []
+gaps: [46]
+baselines:
+  suite_seconds: 30   # full race suite with real borg, packages in parallel
+  coverage_total_percent: 95.7
+decisions: docs/plan/DECISIONS.log
+provisional_adrs: []
+last_release: null
+notes:
+  - golangci-lint v2.16.0 is available locally under /tmp (run before pushing).
+  - No independent QA subagent tool was available; each ticket was self-reviewed.

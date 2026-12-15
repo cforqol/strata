@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+service: strata
+summary: File manager over Borg backups (browse and retrieve any version of any file).
+layers:
+  adapter: Runs borg via argv (no shell), parses JSON output, validates records, normalizes errors, manages locks.
+  core: Virtual filesystem (snapshots, nodes, versions, changes, streams). Direct implementation queries borg each time.
+  policy: Jobs, retention, scheduling, wake (not yet implemented; core never imports it).
+  frontend: CLI (list, cat, run in 0.1.0).
+rules:
+  - id: LOGIC-001
+    rule: Core and adapter never import policy or frontend; enforced by internal/arch.
+  - id: LOGIC-002
+    rule: Borg is invoked with explicit argv; positional args follow "--"; archive paths use pp: prefixes.
+  - id: LOGIC-003
+    rule: Passphrases come from a 0600 file or command and reach borg over fd 3; never env or argv.
+  - id: LOGIC-004
+    rule: Stale locks are cleared only when every owner is local and its PID is confirmed dead.
+  - id: LOGIC-005
+    rule: A stream that ends with a borg error reports the typed error, never a clean EOF.
+  - id: LOGIC-006
+    rule: Exit codes 0 ok, 1 partial, 2 unreachable, 3 repository, 4 configuration, 5 not found, 130 interrupted.

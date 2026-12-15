@@ -1,0 +1,6 @@
+2026-12-15T15:00Z install Go 1.24.5 under /tmp for local verification; CI remains authoritative
+2026-12-15T15:10Z borg 1.2+ only; argv and pp: prefixes; fd passphrase (ADR 0004)
+2026-12-15T15:20Z typed adapter errors (ADR 0005)
+2026-12-15T15:40Z core: implicit directories, parent components rejected (ADR 0006)
+2026-12-15T15:55Z minimal CLI settings via flags and env paths; exit code 5 extension (ADR 0007)
+2026-12-15T16:00Z gap #46 hardlink open filed in 0.2.0

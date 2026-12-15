@@ -4,10 +4,13 @@
 package main
 
 import (
-	"fmt"
+	"context"
 	"io"
 	"os"
+	"os/signal"
+	"syscall"
 
+	"github.com/cforqol/strata/internal/frontend"
 	"github.com/cforqol/strata/internal/version"
 )
 
@@ -18,10 +21,7 @@ func main() { exit(run(os.Args[1:], os.Stdout)) }
 
 // run executes the CLI and returns the process exit code.
 func run(args []string, out io.Writer) int {
-	if len(args) > 0 && args[0] == "--version" {
-		_, _ = fmt.Fprintln(out, "strata", version.Version(), version.Commit)
-		return 0
-	}
-	_, _ = fmt.Fprintln(out, "strata: not configured. Run `strata init` to set up.")
-	return 0
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return frontend.New(out, os.Stderr, version.Version(), version.Commit).Run(ctx, args)
 }
