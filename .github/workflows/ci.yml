@@ -41,3 +41,17 @@ jobs:
           mkdir gl && tar -xzf gitleaks.tar.gz -C gl gitleaks
           echo "$RUNNER_TEMP/gl" >> "$GITHUB_PATH"
       - run: gitleaks dir . --config .gitleaks.toml --redact --verbose
+  perf:
+    # Plan 15 targets for the direct core (slack 3x for shared runners); see docs/adr/0012.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with: {go-version: "1.24"}
+      - name: Install borgbackup
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq borgbackup && borg --version
+      - run: go test -count=1 -run TestPerfTargets -v ./internal/core
+        env:
+          STRATA_PERF: "1"
+          STRATA_PERF_SLACK: "3"
+          STRATA_REQUIRE_BORG: "1"

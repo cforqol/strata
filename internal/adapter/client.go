@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -54,6 +55,14 @@ func (c *Client) alive(pid int) bool        { return c.cfg.PIDAlive(pid) }
 func NewClient(cfg Config) (*Client, error) {
 	if cfg.Repo == "" || strings.ContainsRune(cfg.Repo, 0) {
 		return nil, errors.New("adapter: repository location is required")
+	}
+	if isLocalRepo(cfg.Repo) && !filepath.IsAbs(cfg.Repo) {
+		// Restores run borg in another working directory.
+		abs, err := filepath.Abs(cfg.Repo)
+		if err != nil {
+			return nil, err
+		}
+		cfg.Repo = abs
 	}
 	if cfg.Bin == "" {
 		cfg.Bin = "borg"
@@ -106,6 +115,7 @@ type spec struct {
 	flags  []string // options for the subcommand
 	pos    []string // positional arguments, placed after "--"
 	noRepo bool     // true when the command needs no repository or passphrase
+	dir    string   // working directory of the process
 }
 
 func (c *Client) argv(s spec) []string {
@@ -113,7 +123,9 @@ func (c *Client) argv(s spec) []string {
 	if s.sub == "" {
 		return append(a, s.flags...)
 	}
-	a = append(a, "--log-json", s.sub, "--lock-wait", strconv.Itoa(c.cfg.LockWait))
+	a = append(a, "--log-json")
+	a = append(a, strings.Fields(s.sub)...) // "key export" is a sub-subcommand
+	a = append(a, "--lock-wait", strconv.Itoa(c.cfg.LockWait))
 	a = append(a, s.flags...)
 	a = append(a, "--")
 	return append(a, s.pos...)
@@ -180,7 +192,7 @@ func (c *Client) begin(ctx context.Context, s spec, timeout time.Duration) (*job
 	pctx, cancel := context.WithCancel(opCtx)
 	argv := c.argv(s)
 	c.log.Debug("borg start", "op", s.op, "argv", argv)
-	proc, err := c.cfg.Exec.Start(pctx, Cmd{Argv: argv, Env: env, ExtraFiles: extra})
+	proc, err := c.cfg.Exec.Start(pctx, Cmd{Argv: argv, Env: env, ExtraFiles: extra, Dir: s.dir})
 	if err != nil {
 		cancel()
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {

@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+id: FAIL-003
+status: resolved
+ticket: 12
+what: TestIntegrationBrowseAndRestore failed in CI. A file removed in snapshot "two" was reported as existing in a "later" snapshot "one".
+cause: |
+  Both snapshots were created within the same second. Borg timestamps have one-second resolution, so the
+  two snapshots had equal times and the teaching-error code classified only strictly earlier times as
+  "earlier"; the test had passed locally by timing luck.
+fix: |
+  One ordering for snapshots everywhere (core.Snapshot.NewerThan: time, then name, matching borg's own
+  listing order for ties). Teaching errors use it. The end-to-end test waits 1.1 s between runs so it
+  does not depend on tie-breaking.
+verification: CI green on branch 0.2.0 after the fix; unit test pins NewerThan.
+prevention: Never compare snapshot times directly; use NewerThan. Snapshots created within the same second cannot be ordered reliably by any tool; documented.

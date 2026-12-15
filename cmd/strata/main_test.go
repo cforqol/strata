@@ -20,6 +20,10 @@ func TestRunVersion(t *testing.T) {
 }
 
 func TestRunUnconfiguredTeaches(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("STRATA_REPO", "")
+	t.Setenv("STRATA_CONFIG", "")
 	var out bytes.Buffer
 	if code := run(nil, &out); code != 0 {
 		t.Fatalf("exit %d", code)

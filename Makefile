@@ -5,13 +5,17 @@ COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 PKG     := github.com/cforqol/strata/internal/version
 LDFLAGS := -s -w -X $(PKG).Commit=$(COMMIT)
 
-.PHONY: build test cover lint vet clean
+.PHONY: build test cover lint vet perf bench clean
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/strata ./cmd/strata
 test:
 	go test -race ./...
 cover:
 	go test -race -coverpkg=./... -coverprofile=coverage.out ./... && go tool cover -func=coverage.out | tail -1
+perf:
+	STRATA_PERF=1 go test -count=1 -run TestPerfTargets -v ./internal/core
+bench:
+	go test -run xxx -bench . -benchtime 1x ./internal/core
 vet:
 	go vet ./...
 lint:

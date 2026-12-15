@@ -37,6 +37,17 @@ type Snapshot struct {
 	Time time.Time // UTC
 }
 
+// NewerThan reports whether s was created after o. Borg timestamps have
+// one-second resolution and the repository records no finer order, so ties
+// fall back to the name (borg lists ties in name order); this is the single
+// ordering used everywhere snapshots are sorted or compared.
+func (s Snapshot) NewerThan(o Snapshot) bool {
+	if !s.Time.Equal(o.Time) {
+		return s.Time.After(o.Time)
+	}
+	return s.Name > o.Name
+}
+
 // Node is an entry inside a snapshot. Implicit nodes are directories that the
 // archive does not record explicitly but whose descendants exist (archives
 // created from explicit file arguments); they carry no mtime or mode.
@@ -50,6 +61,9 @@ type Node struct {
 	User       string
 	Group      string
 	LinkTarget string
+	// HardlinkOf is the archive path holding the content when this file is a
+	// further hardlink (borg records its size as 0); Open follows it.
+	HardlinkOf string
 	Implicit   bool
 }
 
@@ -85,6 +99,10 @@ type FS interface {
 	Resolve(ctx context.Context, snapshot, path string) (Node, error)
 	// Children returns the direct children of the directory at path, sorted by name.
 	Children(ctx context.Context, snapshot, path string) ([]Node, error)
+	// Subtree returns descendants to maxDepth levels, each directory followed by its contents.
+	Subtree(ctx context.Context, snapshot, path string, maxDepth int) ([]Node, error)
+	// Versions lists the path across the limit newest snapshots (limit <= 0: all), newest first.
+	Versions(ctx context.Context, path string, limit int) (VersionList, error)
 	// Open streams the content of the regular file at path without buffering it.
 	// The caller must Close the stream; a read error (never io.EOF) means the
 	// content is incomplete.

@@ -16,6 +16,7 @@ import (
 
 	"github.com/cforqol/strata/internal/adapter"
 	"github.com/cforqol/strata/internal/borgtest"
+	"github.com/cforqol/strata/internal/config"
 	"github.com/cforqol/strata/internal/core"
 )
 
@@ -38,8 +39,20 @@ type fakeBackend struct {
 	}
 	createRes adapter.CreateResult
 	createErr error
+
+	initMode, exportDest string
+	initErr, exportErr   error
 }
 
+func (f *fakeBackend) Subtree(context.Context, string, string, int) ([]core.Node, error) {
+	return nil, nil
+}
+func (f *fakeBackend) Versions(context.Context, string, int) (core.VersionList, error) {
+	return core.VersionList{}, nil
+}
+func (f *fakeBackend) Restore(context.Context, string, string, string) (bool, error) {
+	return false, nil
+}
 func (f *fakeBackend) Snapshots(context.Context) ([]core.Snapshot, error) { return f.snaps, f.snapErr }
 func (f *fakeBackend) Resolve(context.Context, string, string) (core.Node, error) {
 	return core.Node{}, nil
@@ -72,7 +85,12 @@ func newHarness(env map[string]string) *harness {
 		Out: h.out, Err: h.err, Version: "9.9.9", Commit: "abc",
 		Getenv: func(k string) string { return env[k] },
 		Now:    func() time.Time { return epoch },
+		Loc:    time.UTC,
 		Open:   func(s Settings, _ *slog.Logger) (Backend, error) { h.settings = s; return h.be, nil },
+		LoadConfig: func(p string) (*config.Config, error) {
+			return nil, &config.Error{File: p, Msg: "cannot read configuration: no such file", Err: os.ErrNotExist}
+		},
+		ConfigPath: func() string { return "default-config.toml" },
 	}
 	return h
 }
@@ -108,14 +126,57 @@ func TestVersionHelpAndUnconfigured(t *testing.T) {
 	}
 }
 
+func TestSettingsFromConfigFile(t *testing.T) {
+	h := newHarness(nil)
+	var gotPath string
+	h.app.LoadConfig = func(p string) (*config.Config, error) {
+		gotPath = p
+		return &config.Config{Destination: config.Destination{Host: "nas", User: "u", RepoPath: "/r", PassphraseFile: "/pw"}}, nil
+	}
+	if h.run("list") != ExitOK || gotPath != "default-config.toml" ||
+		h.settings.Repo != "ssh://u@nas/r" || h.settings.PassphraseFile != "/pw" {
+		t.Fatalf("%q %+v", gotPath, h.settings)
+	}
+	h.run("--config", "mine.toml", "list")
+	if gotPath != "mine.toml" {
+		t.Fatalf("explicit --config ignored: %q", gotPath)
+	}
+	h.app.LoadConfig = func(p string) (*config.Config, error) {
+		return &config.Config{Destination: config.Destination{RepoPath: "/r", PassphraseCommand: []string{"pass", "show"}}}, nil
+	}
+	h.run("list")
+	if len(h.settings.PassphraseCommand) != 2 {
+		t.Fatalf("%+v", h.settings)
+	}
+	// An invalid file is a configuration error with its exact location, not "not configured".
+	h.err.Reset()
+	h.app.LoadConfig = func(p string) (*config.Config, error) {
+		return nil, &config.Error{File: p, Line: 7, Msg: "unknown key bogus"}
+	}
+	if code := h.run("list"); code != ExitConfig || !strings.Contains(h.err.String(), "default-config.toml:7: unknown key bogus") {
+		t.Fatalf("%d %q", code, h.err.String())
+	}
+	// An explicit --config that is missing is an error too, never the friendly home view.
+	h.err.Reset()
+	h.app.LoadConfig = func(p string) (*config.Config, error) {
+		return nil, &config.Error{File: p, Msg: "gone", Err: os.ErrNotExist}
+	}
+	if code := h.run("--config", "x.toml"); code != ExitConfig || !strings.Contains(h.err.String(), "x.toml") {
+		t.Fatalf("%d %q", code, h.err.String())
+	}
+	// Flags beat the file.
+	h.app.LoadConfig = func(p string) (*config.Config, error) { t.Fatal("config read despite --repo"); return nil, nil }
+	h.run("--repo", "r", "list")
+}
+
 func TestSettingsFromFlagsAndEnv(t *testing.T) {
 	h := newHarness(map[string]string{"STRATA_REPO": "env-repo", "STRATA_PASSPHRASE_FILE": "env-pw"})
 	h.run("list")
-	if h.settings != (Settings{Repo: "env-repo", PassphraseFile: "env-pw"}) {
+	if h.settings.Repo != "env-repo" || h.settings.PassphraseFile != "env-pw" {
 		t.Fatalf("%+v", h.settings)
 	}
 	h.run("--repo", "flag-repo", "--passphrase-file", "flag-pw", "--verbose", "list")
-	if h.settings != (Settings{Repo: "flag-repo", PassphraseFile: "flag-pw"}) {
+	if h.settings.Repo != "flag-repo" || h.settings.PassphraseFile != "flag-pw" {
 		t.Fatalf("%+v", h.settings)
 	}
 	// No command with a repository configured shows the snapshot list.
@@ -144,7 +205,7 @@ func TestList(t *testing.T) {
 		t.Fatal(h.err.String())
 	}
 	out := h.out.String()
-	for _, want := range []string{"SNAPSHOT", "new?[31m", "1m ago", "3h ago", "3d ago", "just now", "in the future", "2024-11-22 11:58:30"} {
+	for _, want := range []string{"SNAPSHOT", "new?[31m", "UTC", "1m ago", "3h ago", "3d ago", "just now", "in the future", "2024-11-22 11:58:30"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in\n%s", want, out)
 		}
@@ -165,7 +226,7 @@ func TestList(t *testing.T) {
 func TestCat(t *testing.T) {
 	h := newHarness(map[string]string{"STRATA_REPO": "r"})
 	h.be.content = "data\x00\xff"
-	h.be.snaps = []core.Snapshot{{Name: "newest"}, {Name: "older"}}
+	h.be.snaps = []core.Snapshot{{Name: "newest", Time: epoch}, {Name: "older", Time: epoch.Add(-time.Hour)}}
 	if h.run("cat", "docs/a b.txt") != ExitOK || h.out.String() != "data\x00\xff" || h.be.opened != [2]string{"newest", "docs/a b.txt"} {
 		t.Fatalf("%q %v", h.out.String(), h.be.opened)
 	}
@@ -173,6 +234,17 @@ func TestCat(t *testing.T) {
 	if h.be.opened != [2]string{"older", "x"} {
 		t.Fatalf("%v", h.be.opened)
 	}
+	h.be.snaps = []core.Snapshot{{Name: "d2", Time: epoch}, {Name: "d1", Time: epoch.Add(-48 * time.Hour)}}
+	h.app.Loc = time.UTC
+	h.run("cat", "-s", "@~1d", "x")
+	if h.be.opened[0] != "d1" {
+		t.Fatalf("relative selector: %v", h.be.opened)
+	}
+	h.run("cat", "-s", "@2024-11-21", "x")
+	if h.be.opened[0] != "d1" {
+		t.Fatalf("date selector: %v", h.be.opened)
+	}
+	h.be.snaps = []core.Snapshot{{Name: "newest", Time: epoch}, {Name: "older", Time: epoch.Add(-time.Hour)}}
 	if h.run("cat") != ExitConfig || h.run("cat", "a", "b") != ExitConfig {
 		t.Error("bad usage accepted")
 	}
@@ -182,6 +254,9 @@ func TestCat(t *testing.T) {
 	}
 	h.be.openErr = nil
 	h.be.snaps = nil
+	if h.run("cat", "-s", "@~") != ExitConfig {
+		t.Error("bad selector must be a configuration error")
+	}
 	if h.run("cat", "x") != ExitNotFound || !strings.Contains(h.err.String(), "no snapshots") {
 		t.Errorf("empty repo: %q", h.err.String())
 	}
@@ -207,6 +282,7 @@ func (brokenBackend) Open(context.Context, string, string) (io.ReadCloser, error
 func TestCatStreamFailureIsReported(t *testing.T) {
 	h := newHarness(map[string]string{"STRATA_REPO": "r"})
 	bb := &brokenBackend{}
+	bb.snaps = []core.Snapshot{{Name: "s", Time: epoch}}
 	h.app.Open = func(Settings, *slog.Logger) (Backend, error) { return bb, nil }
 	if code := h.run("cat", "-s", "s", "x"); code != ExitRepo || !strings.Contains(h.err.String(), "damage") {
 		t.Fatalf("code %d %q", code, h.err.String())
@@ -250,6 +326,7 @@ func TestClassifyMatrix(t *testing.T) {
 		context.Canceled: ExitInterrupted,
 		&adapter.Error{Kind: adapter.KindCanceled}:     ExitInterrupted,
 		&core.PathError{Err: core.ErrNotDir}:           ExitNotFound,
+		&config.Error{File: "c", Msg: "m"}:             ExitConfig,
 		core.ErrInvalidPath:                            ExitNotFound,
 		&adapter.Error{Kind: adapter.KindUnreachable}:  ExitUnreachable,
 		&adapter.Error{Kind: adapter.KindNotInstalled}: ExitConfig,

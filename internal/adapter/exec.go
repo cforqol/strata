@@ -19,6 +19,7 @@ type Cmd struct {
 	Argv       []string
 	Env        []string
 	ExtraFiles []*os.File // inherited as fd 3, 4, ...
+	Dir        string     // working directory; empty means the caller's
 }
 
 // Process is a started command.
@@ -55,6 +56,7 @@ func (OSExecutor) Start(ctx context.Context, c Cmd) (Process, error) {
 	cmd := exec.CommandContext(ctx, c.Argv[0], c.Argv[1:]...) // #nosec G204 -- argv only, never a shell
 	cmd.Env = c.Env
 	cmd.ExtraFiles = c.ExtraFiles
+	cmd.Dir = c.Dir
 	// SIGTERM lets borg release the repository lock; SIGKILL after the grace period.
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = termGrace

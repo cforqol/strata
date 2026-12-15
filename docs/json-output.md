@@ -1,0 +1,53 @@
+# Machine-readable output
+
+Every command that produces a result accepts the global flag `--json` (before the command:
+`strata --json ls docs`). Output is one JSON document on standard output; diagnostics and errors stay
+on standard error and the exit code keeps its meaning. `cat` streams raw bytes and rejects `--json`;
+`open` has nothing to report and rejects it too.
+
+## Versioning
+
+Every document starts with `schema_version` (integer, currently **1**) and `command`.
+
+- Adding a field or a command does not change the version: consumers must ignore unknown fields.
+- Removing or renaming a field, or changing its meaning or type, increments `schema_version`.
+- Timestamps are RFC 3339 in UTC (`2024-11-22T12:00:00Z`). Human output uses the local zone.
+- File names are JSON strings. A name that is not valid UTF-8 is emitted with the replacement
+  character and `"invalid_utf8": true` is set on that entry.
+
+## Documents
+
+### `list`
+```json
+{"schema_version": 1, "command": "list",
+ "snapshots": [{"name": "s-new", "id": "…", "time": "2024-11-22T12:00:00Z"}]}
+```
+Snapshots are newest first.
+
+### `ls`
+```json
+{"schema_version": 1, "command": "ls", "snapshot": {"name": "…", "id": "…", "time": "…"},
+ "path": "docs",
+ "entries": [{"path": "docs/keep.txt", "name": "keep.txt", "kind": "file", "size": 7,
+              "mtime": "2024-11-20T12:00:00Z", "mode": "-rw-r--r--", "user": "u", "group": "g"}]}
+```
+`kind` is `file`, `dir`, `symlink` or `other`. Optional fields: `link_target` (symlinks),
+`hardlink_of` (a further hardlink; borg records its size as 0), `implicit` (a directory the archive
+implies but does not record; it has no `mtime` or `mode`), `depth` (only with `-t`, 1 = direct child),
+`invalid_utf8`.
+
+### `run`
+`snapshot` (`name`, `id`), `files`, `original_size`, `compressed_size`, `stored_size`,
+`duration_seconds`, `warnings` (true when borg could not read everything), `exit_code`.
+
+### `get`
+`snapshot`, `path`, `kind`, `destination`, `warnings`, `exit_code`.
+
+### `home` (no destination configured)
+`{"configured": false, "setup_command": "…", "config_path": "…"}`.
+
+## Exit codes
+
+0 success; 1 partial (warnings); 2 destination unreachable; 3 repository error (lock, corruption,
+authentication); 4 configuration or usage error; 5 not found (a path or snapshot does not exist; an
+extension to plan 18.1); 130 interrupted.
