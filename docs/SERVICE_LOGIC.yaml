@@ -4,7 +4,7 @@ summary: File manager over Borg backups (browse and retrieve any version of any 
 layers:
   adapter: Runs borg via argv (no shell), parses JSON output, validates records, normalizes errors, manages locks.
   core: Virtual filesystem (snapshots, nodes, versions, changes, streams). Direct implementation queries borg each time.
-  policy: Jobs, retention, scheduling, wake (not yet implemented; core never imports it).
+  policy: Jobs, run sequence, retention, availability and wake, state, recovery (scheduling in 0.6.0; core never imports it).
   frontend: CLI (list, cat, run, ls, get, open, init, find, history, drill, index).
 rules:
   - id: LOGIC-001
@@ -27,3 +27,11 @@ rules:
     rule: The index is bound to the repository id; another id, a changed schema or an unreadable file rebuilds it.
   - id: LOGIC-010
     rule: Snapshots that vanished from the repository are removed from the index; snapshots rewritten under the same name are invalidated.
+  - id: LOGIC-011
+    rule: A run executes nine stages in order; a job failure never stops other jobs, and the exit code is the most severe outcome (ADR 0014).
+  - id: LOGIC-012
+    rule: Retention is scoped to the job's snapshot name prefix and runs only for jobs that made a snapshot.
+  - id: LOGIC-013
+    rule: Hooks and the wake relay run as argument lists, never through a shell.
+  - id: LOGIC-014
+    rule: The run record is advisory, written atomically, and a failed attempt never erases the last success.

@@ -158,6 +158,16 @@ func (e Env) DefaultIndexPath() string {
 	return filepath.Join(e.dir("XDG_STATE_HOME", ".local/state"), "strata", "index.sqlite")
 }
 
+// DefaultStatePath is the run record (plan 8.6).
+func (e Env) DefaultStatePath() string {
+	return filepath.Join(e.dir("XDG_STATE_HOME", ".local/state"), "strata", "state.json")
+}
+
+// DefaultLockPath is the local run lock (plan 8.2 stage 1).
+func (e Env) DefaultLockPath() string {
+	return filepath.Join(e.dir("XDG_STATE_HOME", ".local/state"), "strata", "run.lock")
+}
+
 // ExpandHome expands a leading "~" or "~/" to home. "~user" is rejected.
 func ExpandHome(p, home string) (string, error) {
 	switch {

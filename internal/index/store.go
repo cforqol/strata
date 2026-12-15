@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -104,12 +105,31 @@ func Open(path string, log *slog.Logger) (*Store, error) {
 	}
 	if err != nil || !ok {
 		s.log.Info("index unusable or outdated; rebuilding", "err", err)
-		if err := s.reset(context.Background(), ""); err != nil {
+		if err := s.reset(context.Background(), "", true); err != nil {
 			_ = s.Close()
 			return nil, err
 		}
 	}
 	return s, nil
+}
+
+// busyTimeoutMS is how long a connection waits for a lock held by another process.
+var busyTimeoutMS = 10000
+
+// ErrBusy means another process holds the index's write lock (typically a
+// background indexer working through a large snapshot).
+var ErrBusy = errors.New("index is busy")
+
+// busy wraps err in ErrBusy when SQLite reported a lock timeout.
+func busy(err error) error {
+	if err == nil {
+		return nil
+	}
+	m := err.Error()
+	if strings.Contains(m, "SQLITE_BUSY") || strings.Contains(m, "database is locked") {
+		return fmt.Errorf("%w: %w", ErrBusy, err)
+	}
+	return err
 }
 
 // isMissingSchema recognizes "this file has no index of ours in it".
@@ -122,7 +142,7 @@ func isMissingSchema(err error) bool {
 }
 
 func (s *Store) dsn(immediate bool) string {
-	q := "?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
+	q := "?_pragma=busy_timeout(" + strconv.Itoa(busyTimeoutMS) + ")&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
 	if immediate {
 		// Writers queue for the write lock when they begin instead of failing late.
 		q += "&_txlock=immediate"
@@ -171,12 +191,20 @@ func (s *Store) schemaOK() (bool, error) {
 // reset discards every table and recreates the schema in one transaction (DDL
 // is transactional in SQLite), so a crash never leaves half a schema. A
 // non-empty fingerprint is stored again.
-func (s *Store) reset(ctx context.Context, fingerprint string) error {
+func (s *Store) reset(ctx context.Context, fingerprint string, onlyIfUnusable bool) error {
 	tx, err := s.wdb.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("index reset: %w", err)
+		return fmt.Errorf("index reset: %w", busy(err))
 	}
 	defer func() { _ = tx.Rollback() }()
+	if onlyIfUnusable {
+		// Another process may have created the schema while we waited for the
+		// write lock; never wipe what it just built.
+		var v string
+		if tx.QueryRowContext(ctx, `SELECT v FROM meta WHERE k='schema'`).Scan(&v) == nil && v == schemaVersion {
+			return nil
+		}
+	}
 	for _, t := range []string{"versions", "paths", "snapshots", "meta"} {
 		if _, err := tx.ExecContext(ctx, `DROP TABLE IF EXISTS `+t); err != nil {
 			return fmt.Errorf("index reset: %w", err)
@@ -241,7 +269,7 @@ func (s *Store) Bind(ctx context.Context, fingerprint string) (rebuilt bool, err
 		return false, nil
 	}
 	s.log.Warn("index belongs to another repository; rebuilding")
-	if err := s.reset(ctx, fingerprint); err != nil {
+	if err := s.reset(ctx, fingerprint, false); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -254,7 +282,7 @@ func (s *Store) Rebuild(ctx context.Context) error {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	return s.reset(ctx, fp)
+	return s.reset(ctx, fp, false)
 }
 
 // IndexedSnapshot is a snapshot row of the index.

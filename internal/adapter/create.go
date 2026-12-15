@@ -16,6 +16,12 @@ import (
 type CreateOptions struct {
 	// OneFileSystem keeps the backup from silently absorbing mounted drives (plan 8.1).
 	OneFileSystem bool
+	// Compression is borg's --compression spec (for example "zstd,3"); empty uses borg's default.
+	Compression string
+	// Excludes are borg fnmatch patterns to leave out.
+	Excludes []string
+	// ExcludeIfPresent names marker files: a directory holding one is skipped (plan 8.1).
+	ExcludeIfPresent []string
 }
 
 // CreateResult reports a finished snapshot.
@@ -52,6 +58,24 @@ func (c *Client) Create(ctx context.Context, name string, paths []string, opts C
 	flags := []string{"--json"}
 	if opts.OneFileSystem {
 		flags = append(flags, "--one-file-system")
+	}
+	if opts.Compression != "" {
+		if strings.ContainsAny(opts.Compression, "\x00\n") {
+			return CreateResult{}, errors.New("adapter: invalid compression")
+		}
+		flags = append(flags, "--compression="+opts.Compression)
+	}
+	for _, e := range opts.Excludes {
+		if e == "" || strings.ContainsRune(e, 0) {
+			return CreateResult{}, errors.New("adapter: invalid exclude pattern")
+		}
+		flags = append(flags, "--exclude="+e)
+	}
+	for _, m := range opts.ExcludeIfPresent {
+		if m == "" || strings.ContainsAny(m, "\x00/") {
+			return CreateResult{}, errors.New("adapter: invalid exclusion marker")
+		}
+		flags = append(flags, "--exclude-if-present="+m)
 	}
 	s := spec{op: "create", sub: "create", flags: flags, pos: append([]string{c.cfg.Repo + "::" + name}, paths...)}
 	j, err := c.begin(ctx, s, 0)

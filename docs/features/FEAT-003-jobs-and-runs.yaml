@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+id: FEAT-003
+name: Jobs, run sequence, availability and wake, state
+status: implemented
+version: 0.4.0
+tickets: [25, 26, 27, 28, 29, 30, 49]
+description: Named jobs run through a nine-stage sequence with per-stage failure behavior, wake-on-LAN, retention strings, a local health record and recovery from dropped connections.
+commands:
+  - strata run [--job A,B]
+  - strata status
+verification:
+  - Runner tests with fakes cover stage order, failure continuation, exit codes, lock, capacity thresholds, hooks, retry-once recovery, unmounted drives, clock skew, mount warning, deferred index.
+  - Availability state machine tested with a fake clock (no real sleeping); magic packet verified against loopback UDP.
+  - Real borg end to end: jobs, defaults (cache and marker exclusions), per-job retention, state and health strip, JSON.
+limitations:
+  - Capacity is measured for local repositories only.
+  - The wake relay needs the wakeonlan tool on the relay host.
+  - Scheduling arrives in 0.6.0.

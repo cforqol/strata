@@ -160,7 +160,7 @@ func (b *builder) add(ctx context.Context, e adapter.Entry) error {
 func (s *Store) IndexSnapshot(ctx context.Context, src Source, snap core.Snapshot) (int64, error) {
 	tx, err := s.wdb.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, fmt.Errorf("index %q: %w", snap.Name, err)
+		return 0, fmt.Errorf("index %q: %w", snap.Name, busy(err))
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -279,7 +279,7 @@ func (s *Store) Sync(ctx context.Context, repo []core.Snapshot) (Drift, error) {
 	}
 	tx, err := s.wdb.BeginTx(ctx, nil)
 	if err != nil {
-		return d, err
+		return d, busy(err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, n := range append(append([]string{}, d.Vanished...), d.Rewritten...) {

@@ -6,3 +6,5 @@
 2026-12-15T16:00Z gap #46 hardlink open filed in 0.2.0
 2026-12-15T17:00Z index: modernc.org/sqlite v1.38.2 (newest supporting Go 1.24); JSON-batched writes after measuring driver bind cost (ADR 0013)
 2026-12-15T17:20Z find/history/drill index missing snapshots in the foreground; other commands schedule a detached background indexer (ADR 0013)
+2026-12-15T19:00Z policy: run sequence with injected collaborators, exit code = worst outcome, retention scoped by job-name prefix (ADR 0014)
+2026-12-15T19:10Z wake relay sends via ssh and wakeonlan on the relay host; capacity measured for local repositories only (ADR 0014)

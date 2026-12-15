@@ -44,6 +44,7 @@ func (a *App) list(ctx context.Context, b Backend, args []string) int {
 		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\n", sanitizeName(s.Name), a.stamp(s.Time), age(now.Sub(s.Time)))
 	}
 	_ = tw.Flush()
+	a.healthStrip(st)
 	return ExitOK
 }
 
@@ -89,8 +90,16 @@ func (a *App) backup(ctx context.Context, b Backend, args []string) int {
 	fs.SetOutput(a.Err)
 	name := fs.String("name", "", "snapshot name (default: strata-<UTC time>)")
 	oneFS := fs.Bool("one-file-system", true, "do not cross filesystem boundaries")
-	if err := fs.Parse(args); err != nil || fs.NArg() == 0 {
-		_, _ = fmt.Fprintln(a.Err, "usage: strata run [--name N] PATH...")
+	jobs := fs.String("job", "", "comma-separated job names (without PATH: run the configured jobs)")
+	if err := fs.Parse(args); err != nil {
+		_, _ = fmt.Fprintln(a.Err, "usage: strata run [--job A,B] | strata run [--name N] PATH...")
+		return ExitConfig
+	}
+	if fs.NArg() == 0 && *name == "" {
+		return a.runJobs(ctx, b, *jobs)
+	}
+	if fs.NArg() == 0 || *jobs != "" {
+		_, _ = fmt.Fprintln(a.Err, "usage: strata run [--job A,B] | strata run [--name N] PATH...")
 		return ExitConfig
 	}
 	if *name == "" {
