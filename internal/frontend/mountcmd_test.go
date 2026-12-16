@@ -132,9 +132,7 @@ func TestActiveMountWarning(t *testing.T) {
 		t.Fatalf("--json must not print the warning: %s", e.h.err.String())
 	}
 	e.h.app.MountInfo = func() string { return "36 25 0:30 / / rw - ext4 /dev/sda1 rw\n" }
-	e.h.err.Reset()
-	e.h.run("run", "--job", "docs")
-	if strings.Contains(e.h.err.String(), "borg mount") {
-		t.Fatalf("no mount, no warning: %s", e.h.err.String())
+	if w := e.h.app.activeMountWarning(); w != "" {
+		t.Fatalf("no mount, no warning: %s", w)
 	}
 }
