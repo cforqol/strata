@@ -109,7 +109,7 @@ type lockInspector interface {
 }
 
 // borgMount scans mountinfo text for a borg FUSE mount. Borg names every mount
-// "borgfs" (fstype fuse.borgfs, source borgfs), so the repository behind it
+// "borgfs" (source borgfs, fstype fuse or fuse.borgfs), so the repository behind it
 // cannot be told from the table: any borg mount counts, which errs on the safe
 // side. The repository's own lock (see mountedReason) covers local repositories
 // precisely.
@@ -119,7 +119,9 @@ func borgMount(mountinfo string) string {
 		if !ok {
 			continue
 		}
-		if f := strings.Fields(tail); len(f) > 0 && strings.Contains(f[0], "borgfs") {
+		// fstype and source: "fuse.borgfs borgfs" or, as util-linux and the kernel
+		// show it on some systems, plain "fuse borgfs".
+		if f := strings.Fields(tail); len(f) > 0 && (strings.Contains(f[0], "borgfs") || (len(f) > 1 && f[1] == "borgfs")) {
 			if fields := strings.Fields(line); len(fields) > 4 {
 				return "a borg mount is active at " + fields[4] + "; unmount it first"
 			}

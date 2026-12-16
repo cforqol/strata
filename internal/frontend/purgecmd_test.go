@@ -398,6 +398,13 @@ func TestBorgMountDetection(t *testing.T) {
 	if got := borgMount(info); !strings.Contains(got, "/mnt/b") {
 		t.Errorf("%q", got)
 	}
+	plain := "37 25 0:33 / /mnt/c ro,nosuid - fuse borgfs ro,user_id=1000\n"
+	if got := borgMount(plain); !strings.Contains(got, "/mnt/c") {
+		t.Errorf("fstype fuse with source borgfs must count too: %q", got)
+	}
+	if got := borgMount("38 25 0:34 / /mnt/d rw - fuse sshfs rw\n"); got != "" {
+		t.Errorf("another FUSE filesystem is not a borg mount: %q", got)
+	}
 	if got := borgMount("40 25 0:32 / /home rw - ext4 /dev/sda1 rw\ngarbage\n\n"); got != "" {
 		t.Errorf("not a borg mount: %q", got)
 	}

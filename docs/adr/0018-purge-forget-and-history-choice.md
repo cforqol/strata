@@ -37,17 +37,18 @@ Plan 9.2 to 9.4. Decisions:
 - **Confirmation.** The user restates the path (or snapshot name): `--confirm VALUE`, else one line from
   standard input after a prompt. No answer means no purge. `--dry-run` lists the affected snapshots only.
 - **Refusals.** In use or mounted, append-only, no safety net, path `/`, `.`, `..`, NUL or newline.
-  "In use" is two checks: any `fuse.borgfs` mount in the kernel table (borg names every mount `borgfs`,
+  "In use" is two checks: any borg mount in the kernel table (source `borgfs`, filesystem type `fuse` or `fuse.borgfs`; borg names every mount `borgfs`,
   so the repository behind it cannot be identified and any borg mount counts), and, for a local
   repository, a live owner in the repository's lock roster (a running backup or a `borg mount` holds
   it). Remote repositories cannot be inspected; borg's own lock then makes the rewrite fail, which rolls
-  back. The index is scrubbed (rows removed, file
+  back. The check runs before the lock is taken, so a `borg mount` started in the instants after it is
+  not seen; borg's own lock makes the rewrite fail and roll back in that case. The index is scrubbed (rows removed, file
   vacuumed) so a purged path name does not linger in it.
 - **No concurrent writer.** Purge and forget hold the local run lock for their whole duration and refuse
   when a run holds it: a backup written between the safety snapshot and a rollback would be discarded
   with it. The dataset must belong to one repository (provisioning creates one per client); backups
   from other machines into the same dataset would be lost by a rollback too.
-- **Honest limits.** SIGINT, SIGTERM and SIGHUP (a closed terminal) cancel and roll back; SIGKILL or a
+- **Honest limits.** SIGINT, SIGTERM and SIGHUP (a closed terminal, unless the process was started with nohup) cancel and roll back; SIGKILL or a
   power cut cannot: the error text of the next command and the safety snapshot's name in the storage
   snapshot list are then the way back. Other machines that use the same repository are not reset after
   a rollback: borg there reports "cache is newer than repository" until its cache directory and the

@@ -21,7 +21,13 @@ func main() { exit(run(os.Args[1:], os.Stdout)) }
 
 // run executes the CLI and returns the process exit code.
 func run(args []string, out io.Writer) int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	sigs := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	// A closed terminal cancels the run (and rolls a purge back), unless the
+	// caller asked for it to be survived with nohup: Notify would override that.
+	if !signal.Ignored(syscall.SIGHUP) {
+		sigs = append(sigs, syscall.SIGHUP)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), sigs...)
 	defer stop()
 	return frontend.New(out, os.Stderr, version.Version(), version.Commit).Run(ctx, args)
 }
