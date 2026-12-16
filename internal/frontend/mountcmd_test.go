@@ -111,3 +111,30 @@ func TestMountRefusals(t *testing.T) {
 		t.Errorf("%d", code)
 	}
 }
+
+const borgMountInfo = "36 25 0:30 / /mnt/b rw,nosuid - fuse.borgfs borgfs rw,user_id=0\n"
+
+func TestActiveMountWarning(t *testing.T) {
+	t.Parallel()
+	e := newJobEnv(t)
+	e.h.app.MountInfo = func() string { return borgMountInfo }
+	if code := e.h.run("run", "--job", "docs"); code != ExitOK && code != ExitPartial {
+		t.Fatalf("run: %d %s", code, e.h.err.String())
+	}
+	if !strings.Contains(e.h.err.String(), "warning: a borg mount is active at /mnt/b") {
+		t.Fatalf("no warning: %s", e.h.err.String())
+	}
+	e.h.err.Reset()
+	if code := e.h.run("--json", "run", "--job", "docs"); code != ExitOK && code != ExitPartial {
+		t.Fatalf("json run: %d", code)
+	}
+	if strings.Contains(e.h.err.String(), "warning") {
+		t.Fatalf("--json must not print the warning: %s", e.h.err.String())
+	}
+	e.h.app.MountInfo = func() string { return "36 25 0:30 / / rw - ext4 /dev/sda1 rw\n" }
+	e.h.err.Reset()
+	e.h.run("run", "--job", "docs")
+	if strings.Contains(e.h.err.String(), "borg mount") {
+		t.Fatalf("no mount, no warning: %s", e.h.err.String())
+	}
+}

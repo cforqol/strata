@@ -120,6 +120,9 @@ func emptyDir(p string) error {
 // activeMountWarning is shown before a run when a borg mount exists: it holds
 // the repository, and a run may have to wait for it (plan 18.2).
 func (a *App) activeMountWarning() string {
+	if a.MountInfo != nil {
+		return borgMount(a.MountInfo())
+	}
 	b, err := os.ReadFile("/proc/self/mountinfo")
 	if err != nil {
 		return ""

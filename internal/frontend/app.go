@@ -81,6 +81,7 @@ type App struct {
 	StatePath       func() string                                                          // default: the XDG state location of the run record
 	LockPath        func() string                                                          // default: the XDG state location of the run lock
 	Dial            func(ctx context.Context, addr string) error                           // reachability probe of a remote destination
+	MountInfo       func() string                                                          // mount table text (default: the kernel mountinfo); injectable for tests
 	RunCmd          func(ctx context.Context, argv []string) error                         // runs hooks and the wake relay (argv, never a shell)
 	Sleep           func(ctx context.Context, d time.Duration) error                       // waits between wake polls
 	CaptureIn       func(ctx context.Context, argv []string, stdin []byte) ([]byte, error) // runs a command with input (server provisioning)
