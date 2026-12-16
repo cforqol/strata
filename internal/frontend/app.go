@@ -73,25 +73,26 @@ type App struct {
 	Opener          func(ctx context.Context, path string) error // hands a file to the desktop handler
 	TempDir         func() string                                // where `open` keeps temporary copies
 	Open            func(Settings, *slog.Logger) (Backend, error)
-	LoadConfig      func(path string) (*config.Config, error)                // default: config.Load with the process environment
-	ConfigPath      func() string                                            // default: the XDG location
-	IndexPath       func() string                                            // default index file; nil disables the index unless the config names one
-	Spawn           func(args []string) error                                // starts a detached `strata` with args; nil disables background indexing
-	OverlayPath     func() string                                            // the tool-owned overlay written by add and rm
-	StatePath       func() string                                            // default: the XDG state location of the run record
-	LockPath        func() string                                            // default: the XDG state location of the run lock
-	Dial            func(ctx context.Context, addr string) error             // reachability probe of a remote destination
-	RunCmd          func(ctx context.Context, argv []string) error           // runs hooks and the wake relay (argv, never a shell)
-	Sleep           func(ctx context.Context, d time.Duration) error         // waits between wake polls
-	Capture         func(ctx context.Context, argv []string) ([]byte, error) // runs a command and returns its output (storage snapshots)
-	Storage         func(d config.Destination) policy.Storage                // overrides the storage layer; nil builds ZFS from the configuration
-	Mounted         func(d config.Destination) string                        // why the repository counts as mounted, "" when it does not
-	UnitDir         func() string                                            // systemd user unit directory
-	Exe             func() (string, error)                                   // path of this executable, for the unit files
-	PowerDir        func() string                                            // kernel power-supply directory
-	HTTP            *http.Client                                             // webhook client; nil means one with a 10 s timeout
-	In              io.Reader                                                // standard input of the interactive shell
-	Raw             func(in io.Reader) (on func() func(), ok bool)           // puts a terminal in raw mode; nil disables line editing
+	LoadConfig      func(path string) (*config.Config, error)                              // default: config.Load with the process environment
+	ConfigPath      func() string                                                          // default: the XDG location
+	IndexPath       func() string                                                          // default index file; nil disables the index unless the config names one
+	Spawn           func(args []string) error                                              // starts a detached `strata` with args; nil disables background indexing
+	OverlayPath     func() string                                                          // the tool-owned overlay written by add and rm
+	StatePath       func() string                                                          // default: the XDG state location of the run record
+	LockPath        func() string                                                          // default: the XDG state location of the run lock
+	Dial            func(ctx context.Context, addr string) error                           // reachability probe of a remote destination
+	RunCmd          func(ctx context.Context, argv []string) error                         // runs hooks and the wake relay (argv, never a shell)
+	Sleep           func(ctx context.Context, d time.Duration) error                       // waits between wake polls
+	CaptureIn       func(ctx context.Context, argv []string, stdin []byte) ([]byte, error) // runs a command with input (server provisioning)
+	Capture         func(ctx context.Context, argv []string) ([]byte, error)               // runs a command and returns its output (storage snapshots)
+	Storage         func(d config.Destination) policy.Storage                              // overrides the storage layer; nil builds ZFS from the configuration
+	Mounted         func(d config.Destination) string                                      // why the repository counts as mounted, "" when it does not
+	UnitDir         func() string                                                          // systemd user unit directory
+	Exe             func() (string, error)                                                 // path of this executable, for the unit files
+	PowerDir        func() string                                                          // kernel power-supply directory
+	HTTP            *http.Client                                                           // webhook client; nil means one with a 10 s timeout
+	In              io.Reader                                                              // standard input of the interactive shell
+	Raw             func(in io.Reader) (on func() func(), ok bool)                         // puts a terminal in raw mode; nil disables line editing
 	Version, Commit string
 
 	json bool     // --json for the current Run
@@ -205,6 +206,7 @@ Backup
   verify [--due|--structure|--full|--drill]   check the repository (weekly structure, monthly full, weekly restore drill)
   add [--job J] PATH...             protect another folder from the next snapshot on (tool-owned overlay)
   rm [--job J] PATH...              stop protecting a path in future snapshots (history is kept)
+  provision --admin U@H ...         set up the backup server over ssh: dataset, restricted account, snapshot timer (strata provision -h)
   forget SNAPSHOT                   delete exactly one snapshot (asks you to restate its name; strata forget -h)
   purge PATH                        remove a path from EVERY snapshot (credentials; asks you to restate the path; strata purge -h)
   schedule install|show|remove      systemd timers for runs and verification (strata schedule -h)
@@ -261,6 +263,9 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	}
 	if cmd == "add" || cmd == "rm" {
 		return a.editCmd(cmd, a.configPath(*cfgFlag), cargs)
+	}
+	if cmd == "provision" {
+		return a.provisionCmd(ctx, a.configPath(*cfgFlag), cargs)
 	}
 	if cmd == "schedule" {
 		return a.scheduleCmd(ctx, a.configPath(*cfgFlag), cargs)

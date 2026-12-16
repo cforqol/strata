@@ -14,3 +14,4 @@
 2026-12-15T23:30Z overlay: add/rm write overlay.toml atomically with .bak; SQLite only for the disposable index (ADR 0017)
 2026-12-16T00:10Z history: append_only config + init --history choice; forget and purge behind a storage snapshot with rollback (ADR 0018)
 2026-12-16T00:20Z purge rollback also drops borg client cache and manifest-time record, else borg rejects the rolled-back repository (ADR 0018)
+2026-12-16T01:30Z provision: administrator ssh target separate from the restricted backup key; one dataset per client; retention rule enforced before contact (ADR 0019)

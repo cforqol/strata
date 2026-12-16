@@ -319,6 +319,12 @@ func ParseSpan(s string) (time.Duration, error) {
 	return d, nil
 }
 
+// ValidAdminTarget reports whether s looks like user@host.
+func ValidAdminTarget(s string) bool { return adminRe.MatchString(s) }
+
+// ValidHost reports whether s is a plausible host name or address.
+func ValidHost(s string) bool { return hostRe.MatchString(s) }
+
 // findKeyLine returns the 1-based line of key inside the occurrence-th
 // instance of table (a [table] or [[table]] header), the header line if the
 // key is absent, or 1 when the table cannot be found.

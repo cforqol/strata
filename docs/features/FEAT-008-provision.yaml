@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+id: FEAT-008
+name: Remote server provisioning
+status: implemented
+version: 0.7.0
+tickets: [40]
+description: Sets up a ZFS and systemd backup server over ssh - per-client dataset, dedicated account with a restricted key, storage snapshot timer - and verifies every step.
+commands:
+  - strata provision --admin USER@HOST --dataset-root DS --client NAME --pubkey-file FILE [options]
+verification:
+  - A scripted server double checks the exact commands, order, idempotence, failure reporting and that nothing is sent to the server when validation fails.
+  - The timer script is executed for real against a stub zfs: it snapshots and prunes only its own old snapshots.
+  - Hostile client, account, dataset, key and calendar inputs are refused before any remote command.
+  - The retention relationship (storage strictly longer than engine) is tested at every unit boundary.
+limitations:
+  - ZFS and systemd servers only. The real server path is exercised by the doubles, not by a live server.
