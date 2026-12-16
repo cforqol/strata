@@ -48,3 +48,9 @@ func TestIntegrationDeletingDerivedFilesLosesNothing(t *testing.T) {
 		t.Errorf("run record should be recreated: %v", err)
 	}
 }
+
+func TestSanitizeNameStripsDirectionalOverrides(t *testing.T) {
+	if got := sanitizeName("invoice\u202efdp.exe\u200b"); strings.ContainsAny(got, "\u202e\u200b") {
+		t.Fatalf("%q", got)
+	}
+}

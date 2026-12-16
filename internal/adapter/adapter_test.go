@@ -529,3 +529,20 @@ func TestSleepCtx(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// A passphrase command runs once per client, not once per borg call.
+func TestPassphraseCommandIsCached(t *testing.T) {
+	counter := filepath.Join(t.TempDir(), "n")
+	fe := &fakeExec{next: canned(listingJSON, 0, "")}
+	c := newTestClient(t, fe, func(cfg *Config) {
+		cfg.Passphrase = Passphrase{Command: []string{"sh", "-c", "echo x >> " + counter + "; echo secret"}}
+	})
+	for i := 0; i < 3; i++ {
+		if _, err := c.ListArchives(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b, _ := os.ReadFile(counter); strings.Count(string(b), "x") != 1 {
+		t.Fatalf("passphrase command ran %q times", b)
+	}
+}

@@ -34,14 +34,29 @@ func TestInitRepoArgvAndValidation(t *testing.T) {
 }
 
 func TestExportKeyArgvAndValidation(t *testing.T) {
-	fe := &fakeExec{next: canned("", 0, "")}
+	fe := &fakeExec{next: canned("BORG_KEY abc\n", 0, "")}
 	c := newTestClient(t, fe, nil)
 	dest := filepath.Join(t.TempDir(), "key backup.txt")
 	if err := c.ExportKey(context.Background(), dest); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(fe.calls[0].Argv, "\x00"); got != strings.Join([]string{"borg", "--log-json", "key", "export", "--lock-wait", "1", "--", "/repo", dest}, "\x00") {
+	if got := strings.Join(fe.calls[0].Argv, "\x00"); got != strings.Join([]string{"borg", "--log-json", "key", "export", "--lock-wait", "1", "--", "/repo", "-"}, "\x00") {
 		t.Fatalf("argv %q", fe.calls[0].Argv)
+	}
+	if b, err := os.ReadFile(dest); err != nil || string(b) != "BORG_KEY abc\n" {
+		t.Fatalf("key file %q %v", b, err)
+	}
+	if st, _ := os.Stat(dest); st.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", st.Mode().Perm())
+	}
+	// A failing borg leaves no file behind.
+	bad := filepath.Join(filepath.Dir(dest), "never.txt")
+	failing := newTestClient(t, &fakeExec{next: canned("", 2, "boom")}, nil)
+	if err := failing.ExportKey(context.Background(), bad); err == nil {
+		t.Fatal("borg failure must surface")
+	}
+	if _, err := os.Lstat(bad); err == nil {
+		t.Fatal("no file may be created when borg fails")
 	}
 	if err := os.WriteFile(dest, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)

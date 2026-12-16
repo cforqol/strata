@@ -23,6 +23,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -46,6 +47,27 @@ type Config struct {
 type Client struct {
 	cfg Config
 	log *slog.Logger
+
+	passMu sync.Mutex
+	pass   []byte // passphrase from a command, kept in memory only so a password manager is asked once
+}
+
+// passphrase returns the secret; a command's output is cached for the life of
+// the client, a file is re-read every time (it is cheap and may be rotated).
+func (c *Client) passphrase(ctx context.Context) ([]byte, error) {
+	if len(c.cfg.Passphrase.Command) == 0 {
+		return c.cfg.Passphrase.read(ctx)
+	}
+	c.passMu.Lock()
+	defer c.passMu.Unlock()
+	if c.pass != nil {
+		return c.pass, nil
+	}
+	secret, err := c.cfg.Passphrase.read(ctx)
+	if err == nil {
+		c.pass = secret
+	}
+	return secret, err
 }
 
 func (c *Client) hostname() (string, error) { return c.cfg.Hostname() }
@@ -176,7 +198,7 @@ func (c *Client) begin(ctx context.Context, s spec, timeout time.Duration) (*job
 	env := c.environ()
 	var extra []*os.File
 	if !s.noRepo && !c.cfg.Passphrase.empty() {
-		secret, err := c.cfg.Passphrase.read(opCtx)
+		secret, err := c.passphrase(opCtx)
 		if err != nil {
 			return fail(&Error{Kind: KindAuth, Op: s.op, ExitCode: -1, Msg: sanitize(err.Error()), Err: err})
 		}

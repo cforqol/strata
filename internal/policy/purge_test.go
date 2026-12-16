@@ -16,6 +16,7 @@ import (
 type purgeRepo struct {
 	has       map[string]bool // archive -> holds the path
 	calls     []string
+	delErr    error  // returned by DeleteArchive when set
 	failAt    string // "recreate:NAME", "compact", "check"
 	failCache bool
 	failID    bool
@@ -51,6 +52,9 @@ func (f *purgeRepo) Recreate(_ context.Context, a string, _ []string) error {
 
 func (f *purgeRepo) DeleteArchive(_ context.Context, a string) error {
 	f.calls = append(f.calls, "delete:"+a)
+	if f.delErr != nil {
+		return f.delErr
+	}
 	if f.failAt == "delete:"+a {
 		return errors.New("delete failed")
 	}

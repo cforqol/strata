@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/cforqol/strata/internal/adapter"
 )
 
 // ForgetRequest deletes exactly one snapshot (plan 9.2). Unlike retention it
@@ -47,6 +49,12 @@ func Forget(ctx context.Context, d PurgeDeps, req ForgetRequest) (res PurgeResul
 		return res, err
 	}
 	defer unlock()
+	// A mount may have appeared while waiting for the lock.
+	if d.Mounted != nil {
+		if why := d.Mounted(); why != "" {
+			return res, fmt.Errorf("%w (%s)", ErrMounted, why)
+		}
+	}
 	step := func(n int, name, status, detail string) {
 		s := PurgeStep{N: n, Name: name, Status: status, Detail: detail}
 		res.Steps = append(res.Steps, s)
@@ -77,6 +85,9 @@ func Forget(ctx context.Context, d PurgeDeps, req ForgetRequest) (res PurgeResul
 	}
 	touched = true
 	if err := d.Repo.DeleteArchive(ctx, req.Snapshot); err != nil {
+		if errors.Is(err, adapter.KindLock) || errors.Is(err, adapter.KindUnreachable) || errors.Is(err, adapter.KindAuth) {
+			touched = false // borg never started deleting
+		}
 		return fail(2, "delete snapshot", err)
 	}
 	step(2, "delete snapshot", "ok", req.Snapshot)

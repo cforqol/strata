@@ -145,6 +145,12 @@ func Purge(ctx context.Context, d PurgeDeps, req PurgeRequest) (res PurgeResult,
 		return res, err
 	}
 	defer unlock()
+	// A mount may have appeared while waiting for the lock.
+	if d.Mounted != nil {
+		if why := d.Mounted(); why != "" {
+			return res, fmt.Errorf("%w (%s)", ErrMounted, why)
+		}
+	}
 	step := func(n int, name, status, detail string) {
 		s := PurgeStep{N: n, Name: name, Status: status, Detail: detail}
 		res.Steps = append(res.Steps, s)
