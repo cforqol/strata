@@ -37,6 +37,8 @@ type rawDest struct {
 	WakeRelay         *string  `toml:"wake_relay"`
 	Dataset           *string  `toml:"dataset"`
 	SafetyRetention   *string  `toml:"safety_snapshot_retention"`
+	AppendOnly        *bool    `toml:"append_only"`
+	StorageAdmin      *string  `toml:"storage_admin"`
 }
 
 type rawIndex struct {
@@ -57,6 +59,7 @@ type rawJob struct {
 var (
 	hostRe    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$`)
 	userRe    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9._-]{0,63}$`)
+	adminRe   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9._-]{0,63}@[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$`)
 	jobNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 	datasetRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,254}$`)
 	compRe    = regexp.MustCompile(`^(none|lz4|(zstd|zlib|lzma)(,\d{1,2})?|auto(,(lz4|zstd|zlib|lzma)(,\d{1,2})?)?)$`)
@@ -234,6 +237,16 @@ func (v *validator) destination(r *rawDest, d *Destination) *Error {
 			return v.fail("destination", 0, "dataset", "dataset %q is not a valid storage dataset name", *r.Dataset)
 		}
 		d.Dataset = *r.Dataset
+	}
+	d.AppendOnly = d.Host != ""
+	if r.AppendOnly != nil {
+		d.AppendOnly = *r.AppendOnly
+	}
+	if r.StorageAdmin != nil {
+		if !adminRe.MatchString(*r.StorageAdmin) {
+			return v.fail("destination", 0, "storage_admin", "storage_admin %q must look like user@host", *r.StorageAdmin)
+		}
+		d.StorageAdmin = *r.StorageAdmin
 	}
 	d.SafetyRetention = DefaultSafetyRetention
 	if r.SafetyRetention != nil {

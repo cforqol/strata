@@ -73,22 +73,25 @@ type App struct {
 	Opener          func(ctx context.Context, path string) error // hands a file to the desktop handler
 	TempDir         func() string                                // where `open` keeps temporary copies
 	Open            func(Settings, *slog.Logger) (Backend, error)
-	LoadConfig      func(path string) (*config.Config, error)        // default: config.Load with the process environment
-	ConfigPath      func() string                                    // default: the XDG location
-	IndexPath       func() string                                    // default index file; nil disables the index unless the config names one
-	Spawn           func(args []string) error                        // starts a detached `strata` with args; nil disables background indexing
-	OverlayPath     func() string                                    // the tool-owned overlay written by add and rm
-	StatePath       func() string                                    // default: the XDG state location of the run record
-	LockPath        func() string                                    // default: the XDG state location of the run lock
-	Dial            func(ctx context.Context, addr string) error     // reachability probe of a remote destination
-	RunCmd          func(ctx context.Context, argv []string) error   // runs hooks and the wake relay (argv, never a shell)
-	Sleep           func(ctx context.Context, d time.Duration) error // waits between wake polls
-	UnitDir         func() string                                    // systemd user unit directory
-	Exe             func() (string, error)                           // path of this executable, for the unit files
-	PowerDir        func() string                                    // kernel power-supply directory
-	HTTP            *http.Client                                     // webhook client; nil means one with a 10 s timeout
-	In              io.Reader                                        // standard input of the interactive shell
-	Raw             func(in io.Reader) (on func() func(), ok bool)   // puts a terminal in raw mode; nil disables line editing
+	LoadConfig      func(path string) (*config.Config, error)                // default: config.Load with the process environment
+	ConfigPath      func() string                                            // default: the XDG location
+	IndexPath       func() string                                            // default index file; nil disables the index unless the config names one
+	Spawn           func(args []string) error                                // starts a detached `strata` with args; nil disables background indexing
+	OverlayPath     func() string                                            // the tool-owned overlay written by add and rm
+	StatePath       func() string                                            // default: the XDG state location of the run record
+	LockPath        func() string                                            // default: the XDG state location of the run lock
+	Dial            func(ctx context.Context, addr string) error             // reachability probe of a remote destination
+	RunCmd          func(ctx context.Context, argv []string) error           // runs hooks and the wake relay (argv, never a shell)
+	Sleep           func(ctx context.Context, d time.Duration) error         // waits between wake polls
+	Capture         func(ctx context.Context, argv []string) ([]byte, error) // runs a command and returns its output (storage snapshots)
+	Storage         func(d config.Destination) policy.Storage                // overrides the storage layer; nil builds ZFS from the configuration
+	Mounted         func(d config.Destination) string                        // why the repository counts as mounted, "" when it does not
+	UnitDir         func() string                                            // systemd user unit directory
+	Exe             func() (string, error)                                   // path of this executable, for the unit files
+	PowerDir        func() string                                            // kernel power-supply directory
+	HTTP            *http.Client                                             // webhook client; nil means one with a 10 s timeout
+	In              io.Reader                                                // standard input of the interactive shell
+	Raw             func(in io.Reader) (on func() func(), ok bool)           // puts a terminal in raw mode; nil disables line editing
 	Version, Commit string
 
 	json bool     // --json for the current Run
@@ -133,6 +136,9 @@ func (b borgBackend) VerifyRepo() policy.VerifyRepo { return b.cl }
 
 // PolicyRepo hands the policy layer the engine operations a run needs.
 func (b borgBackend) PolicyRepo() policy.Repo { return b.cl }
+
+// PurgeRepo hands the policy layer what a purge or forget needs.
+func (b borgBackend) PurgeRepo() policy.PurgeRepo { return b.cl }
 
 func (b borgBackend) Create(ctx context.Context, name string, paths []string, o adapter.CreateOptions) (adapter.CreateResult, error) {
 	return b.cl.Create(ctx, name, paths, o)
@@ -199,6 +205,8 @@ Backup
   verify [--due|--structure|--full|--drill]   check the repository (weekly structure, monthly full, weekly restore drill)
   add [--job J] PATH...             protect another folder from the next snapshot on (tool-owned overlay)
   rm [--job J] PATH...              stop protecting a path in future snapshots (history is kept)
+  forget SNAPSHOT                   delete exactly one snapshot (asks you to restate its name; strata forget -h)
+  purge PATH                        remove a path from EVERY snapshot (credentials; asks you to restate the path; strata purge -h)
   schedule install|show|remove      systemd timers for runs and verification (strata schedule -h)
   shell                             interactive session: cd, ls, snapshot switching, Tab completion
   init --repo-path PATH ...         one-time setup; writes the config once (strata init -h)
@@ -285,6 +293,10 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		run = a.verifyCmd
 	case "diagnose":
 		run = a.diagnoseCmd
+	case "forget":
+		run = a.forgetCmd
+	case "purge":
+		run = a.purgeCmd
 	case "shell", "sh":
 		run = a.shellCmd
 	default:

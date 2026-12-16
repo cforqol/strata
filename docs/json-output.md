@@ -84,6 +84,11 @@ the version is unchanged from the previous snapshot, `present`, `size`, `mtime`)
 ### `add`, `rm`
 `job`, `changes` (per argument `path`, `action`), `overlay` (the file written).
 
+### `purge`, `forget`
+`ok`, `steps` (per step `step`, `name`, `status` of `ok`, `skipped`, `warning` or `failed`, `detail`),
+`affected` (snapshot names), `safety_snapshot`, `rolled_back`, `expired`, plus `path` and `dry_run` (purge)
+or `snapshot` (forget); `error` when `ok` is false.
+
 ### `home` (no destination configured)
 `{"configured": false, "setup_command": "…", "config_path": "…"}`.
 

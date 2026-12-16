@@ -17,6 +17,8 @@ type InitInput struct {
 	RepoPath       string
 	PassphraseFile string
 	Protect        []string // paths for the first job, "home"
+	// AppendOnly is the explicit history choice of plan 9.4.
+	AppendOnly bool
 }
 
 // quote renders s as a TOML basic string.
@@ -58,6 +60,10 @@ func Render(in InitInput) string {
 	} else {
 		b.WriteString("# passphrase_file = \"~/.config/strata/passphrase\"   # mode 0600, or passphrase_command = [...]\n")
 	}
+	b.WriteString("# History protection (plan 9.4): true means the server refuses deletions, so a compromised client cannot destroy\n")
+	b.WriteString("# history, and purging a path from history is unavailable. false allows `strata purge`.\n")
+	fmt.Fprintf(&b, "append_only = %v\n", in.AppendOnly)
+	b.WriteString("# storage_admin = \"root@nas.lan\"   # ssh target that manages the dataset (safety snapshots)\n")
 	b.WriteString("# hardware_addr = \"aa:bb:cc:dd:ee:ff\"   # wake-on-LAN\n# broadcast = \"192.168.1.255\"\n# wake_timeout = \"180s\"\n# wake_relay = \"always-on-host.lan\"\n")
 	b.WriteString("# dataset = \"tank/backups\"   # for safety snapshots before purge\n\n")
 	b.WriteString("# [index]\n# path = \"~/.local/state/strata/index.sqlite\"\n# auto_update = true\n\n")

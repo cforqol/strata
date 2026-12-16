@@ -19,6 +19,8 @@ is `borg` (1.2 or newer 1.x).
 | `strata list` | Snapshots, newest first (plain `strata` shows this once configured) |
 | `strata schedule install` | Install systemd timers for runs and verification (persistent, idle priority, randomized delay, battery aware) |
 | `strata add PATH` / `strata rm PATH` | Protect or stop protecting a path from the next snapshot on; written to a plain-text overlay, your config file is never modified |
+| `strata forget SNAPSHOT` | Delete exactly one snapshot (restate its name; needs a storage dataset; not for append-only repositories) |
+| `strata purge PATH` | Remove a path from every snapshot, behind a storage snapshot with rollback; `--dry-run` shows what would change |
 | `strata verify --due` | Weekly structure check, monthly full verification, weekly restore drill |
 | `strata diagnose` | Read-only health check, with the command that fixes each finding |
 | `strata shell` | Interactive session: prompt with snapshot and folder, `cd`, `ls`, `snap`, `older`/`newer`, `cat`, `get`, `find`, Tab completion |

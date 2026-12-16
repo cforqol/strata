@@ -77,6 +77,13 @@ type Destination struct {
 	WakeRelay         string
 	Dataset           string
 	SafetyRetention   time.Duration
+	// AppendOnly records that the server refuses deletions (plan 9.4). It is
+	// the only setting that makes purge unavailable. Absent in the file it
+	// defaults to true for a remote repository and false for a local one.
+	AppendOnly bool
+	// StorageAdmin is the ssh target (user@host) that may manage the dataset;
+	// the restricted backup key cannot. Empty means this machine.
+	StorageAdmin string
 }
 
 // RepoURL returns the location to hand to borg. A relative path on a remote

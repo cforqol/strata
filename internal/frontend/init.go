@@ -20,10 +20,17 @@ func (l *stringList) String() string     { return strings.Join(*l, ",") }
 func (l *stringList) Set(v string) error { *l = append(*l, v); return nil }
 
 const initUsage = `usage: strata init --repo-path PATH [--host H --user U [--port N]] [--passphrase-file FILE]
-                   [--protect PATH]... [--create-repo [--encryption MODE]] [--export-key FILE]
+                   [--protect PATH]... [--history append-only|purgeable]
+                   [--create-repo [--encryption MODE]] [--export-key FILE]
 
 Writes the configuration file once (strata never rewrites it) and prints what you
 must keep outside this machine. Local repository: omit --host and --user.
+
+History protection is a choice you make once:
+  append-only   a compromised client cannot destroy history; purging a path from history is unavailable
+  purgeable     credentials captured by mistake can be purged; history is only as safe as this client
+Recommendation: append-only for network-exposed machines, purgeable for machines holding credentials
+that may need purging. Default: append-only with --host, purgeable for a local repository.
 `
 
 // initCmd is the one-time setup (plan 7.1, 13): validate, write once, optionally
@@ -43,11 +50,23 @@ func (a *App) initCmd(ctx context.Context, cfgPath string, args []string, log *s
 	create := fs.Bool("create-repo", false, "")
 	mode := fs.String("encryption", "repokey-blake2", "")
 	keyOut := fs.String("export-key", "", "")
+	history := fs.String("history", "", "")
 	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
 		_, _ = fmt.Fprint(a.Out, initUsage)
 		return ExitOK
 	} else if err != nil || fs.NArg() != 0 || in.RepoPath == "" {
 		_, _ = fmt.Fprint(a.Err, initUsage)
+		return ExitConfig
+	}
+	switch *history {
+	case "":
+		in.AppendOnly = in.Host != ""
+	case "append-only":
+		in.AppendOnly = true
+	case "purgeable":
+		in.AppendOnly = false
+	default:
+		a.fail(fmt.Errorf("--history must be append-only or purgeable, not %q", *history))
 		return ExitConfig
 	}
 	for _, p := range protect {
@@ -109,8 +128,22 @@ func (a *App) initCmd(ctx context.Context, cfgPath string, args []string, log *s
 			_, _ = fmt.Fprintf(a.Out, "Exported the repository key to %s. Move it to offline media.\n", abs)
 		}
 	}
+	a.printHistoryChoice(d, *history == "")
 	a.printRecoverySet(d, *keyOut != "")
 	return ExitOK
+}
+
+// printHistoryChoice states the trade-off of plan 9.4 plainly, once, at setup.
+func (a *App) printHistoryChoice(d config.Destination, defaulted bool) {
+	mode, gain, lose := "purgeable", "purging credentials from history stays possible", "history is only as safe as this client"
+	if d.AppendOnly {
+		mode, gain, lose = "append-only", "a compromised client cannot destroy history", "purging a path from history is unavailable"
+	}
+	how := ""
+	if defaulted {
+		how = " (the default; choose with --history)"
+	}
+	_, _ = fmt.Fprintf(a.Out, "\nHistory protection: %s%s. Gain: %s. Cost: %s.\nTo change it, edit append_only in the configuration file (and the server key restriction).\n", mode, how, gain, lose)
 }
 
 // printRecoverySet is the entire disaster-recovery dependency set (plan 13),
