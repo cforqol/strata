@@ -36,8 +36,20 @@ Plan 9.2 to 9.4. Decisions:
   error says so and names the snapshot to restore by hand.
 - **Confirmation.** The user restates the path (or snapshot name): `--confirm VALUE`, else one line from
   standard input after a prompt. No answer means no purge. `--dry-run` lists the affected snapshots only.
-- **Refusals.** Mounted repository (a `fuse.borgfs` mount of it in the kernel mount table), append-only,
-  no safety net, path `/`, `.`, `..`, NUL or newline. The index is scrubbed (rows removed, file
+- **Refusals.** In use or mounted, append-only, no safety net, path `/`, `.`, `..`, NUL or newline.
+  "In use" is two checks: any `fuse.borgfs` mount in the kernel table (borg names every mount `borgfs`,
+  so the repository behind it cannot be identified and any borg mount counts), and, for a local
+  repository, a live owner in the repository's lock roster (a running backup or a `borg mount` holds
+  it). Remote repositories cannot be inspected; borg's own lock then makes the rewrite fail, which rolls
+  back. The index is scrubbed (rows removed, file
   vacuumed) so a purged path name does not linger in it.
-- **Honest limits.** Reversibility is only through the storage snapshot (plan 9.2). Paths containing a
+- **No concurrent writer.** Purge and forget hold the local run lock for their whole duration and refuse
+  when a run holds it: a backup written between the safety snapshot and a rollback would be discarded
+  with it. The dataset must belong to one repository (provisioning creates one per client); backups
+  from other machines into the same dataset would be lost by a rollback too.
+- **Honest limits.** SIGINT, SIGTERM and SIGHUP (a closed terminal) cancel and roll back; SIGKILL or a
+  power cut cannot: the error text of the next command and the safety snapshot's name in the storage
+  snapshot list are then the way back. Other machines that use the same repository are not reset after
+  a rollback: borg there reports "cache is newer than repository" until its cache directory and the
+  manifest-time file of the repository in its security directory are deleted. Reversibility is only through the storage snapshot (plan 9.2). Paths containing a
   newline cannot be purged (borg's pattern syntax is line based). Mount detection covers Linux.

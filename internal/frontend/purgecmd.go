@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cforqol/strata/internal/adapter"
 	"github.com/cforqol/strata/internal/config"
 	"github.com/cforqol/strata/internal/core"
 	"github.com/cforqol/strata/internal/policy"
@@ -85,36 +86,44 @@ func (a *App) storageFor(d config.Destination) policy.Storage {
 
 // mountedReason reports why the repository counts as mounted ("" when not):
 // a borg FUSE mount of it, seen in the kernel's mount table.
-func (a *App) mountedReason(d config.Destination) string {
+func (a *App) mountedReason(d config.Destination, b Backend) string {
 	if a.Mounted != nil {
 		return a.Mounted(d)
 	}
-	b, err := os.ReadFile("/proc/self/mountinfo")
-	if err != nil {
-		return ""
+	if info, err := os.ReadFile("/proc/self/mountinfo"); err == nil {
+		if why := borgMount(string(info)); why != "" {
+			return why
+		}
 	}
-	return borgMount(string(b), d)
+	if lb, ok := b.(lockInspector); ok {
+		if owners, err := lb.LiveLocks(); err == nil && len(owners) > 0 {
+			return fmt.Sprintf("the repository is in use by process %d", owners[0].PID)
+		}
+	}
+	return ""
 }
 
-// borgMount scans mountinfo text for a FUSE mount of the repository (borg
-// mount shows the repository as the source of a fuse.borgfs mount).
-func borgMount(mountinfo string, d config.Destination) string {
+// lockInspector is implemented by backends over a local repository.
+type lockInspector interface {
+	LiveLocks() ([]adapter.LockOwner, error)
+}
+
+// borgMount scans mountinfo text for a borg FUSE mount. Borg names every mount
+// "borgfs" (fstype fuse.borgfs, source borgfs), so the repository behind it
+// cannot be told from the table: any borg mount counts, which errs on the safe
+// side. The repository's own lock (see mountedReason) covers local repositories
+// precisely.
+func borgMount(mountinfo string) string {
 	for _, line := range strings.Split(mountinfo, "\n") {
 		_, tail, ok := strings.Cut(line, " - ")
 		if !ok {
 			continue
 		}
-		f := strings.Fields(tail)
-		if len(f) < 2 || !strings.Contains(f[0], "borgfs") {
-			continue
-		}
-		src := f[1]
-		repo := strings.TrimSuffix(d.RepoPath, "/")
-		if src == d.RepoURL() || (repo != "" && (strings.TrimSuffix(src, "/") == repo || strings.HasPrefix(src, repo+"::"))) {
+		if f := strings.Fields(tail); len(f) > 0 && strings.Contains(f[0], "borgfs") {
 			if fields := strings.Fields(line); len(fields) > 4 {
-				return "mounted at " + fields[4]
+				return "a borg mount is active at " + fields[4] + "; unmount it first"
 			}
-			return "mounted"
+			return "a borg mount is active; unmount it first"
 		}
 	}
 	return ""
@@ -142,7 +151,7 @@ func (a *App) rewriteDeps(ctx context.Context, b Backend, cfg *config.Config) (p
 	d := cfg.Destination
 	deps := policy.PurgeDeps{
 		Repo: pb.PurgeRepo(), Store: a.storageFor(d), AppendOnly: d.AppendOnly, Now: a.Now,
-		Mounted: func() string { return a.mountedReason(d) },
+		Mounted: func() string { return a.mountedReason(d, b) },
 		Archives: func(ctx context.Context, path string) ([]string, error) {
 			vl, err := b.Versions(ctx, path, 0)
 			if err != nil {
@@ -169,6 +178,9 @@ func (a *App) rewriteDeps(ctx context.Context, b Backend, cfg *config.Config) (p
 				_, _ = fmt.Fprintf(a.Err, "strata: step %d: %s: %s %s\n", s.N, s.Name, s.Status, sanitizeName(s.Detail))
 			}
 		},
+	}
+	if lp := a.cur.LockPath; lp != "" {
+		deps.Lock = func() (func(), bool, error) { return policy.FileLock(lp) }
 	}
 	if d.Dataset == "" && d.Host == "" {
 		deps.LocalSpace = func() (int64, int64, error) { return localSpace(d.RepoPath) }
@@ -200,7 +212,7 @@ func localSpace(repo string) (free, need int64, err error) {
 func (a *App) rewriteCode(err error) int {
 	switch {
 	case errors.Is(err, policy.ErrAppendOnly), errors.Is(err, policy.ErrConfirm), errors.Is(err, policy.ErrNoSafetyNet),
-		errors.Is(err, policy.ErrMounted):
+		errors.Is(err, policy.ErrMounted), errors.Is(err, policy.ErrBusy):
 		a.fail(err)
 		return ExitConfig
 	case errors.Is(err, policy.ErrNothingToPurge):

@@ -21,7 +21,7 @@ func main() { exit(run(os.Args[1:], os.Stdout)) }
 
 // run executes the CLI and returns the process exit code.
 func run(args []string, out io.Writer) int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	return frontend.New(out, os.Stderr, version.Version(), version.Commit).Run(ctx, args)
 }

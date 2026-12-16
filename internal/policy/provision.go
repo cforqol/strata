@@ -310,6 +310,11 @@ func Provision(ctx context.Context, run RemoteRunner, s ProvisionSpec, progress 
 		}
 	}
 	keyFile := sshDir + "/authorized_keys"
+	for _, path := range []string{sshDir, keyFile} {
+		if _, err := p.remote(ctx, "", "test", "!", "-L", path); err != nil {
+			return p.fail("restricted key", fmt.Errorf("%s is a symbolic link; refusing to write through it as administrator", path))
+		}
+	}
 	if _, err := p.remote(ctx, p.res.AuthLine+"\n", "tee", keyFile); err != nil {
 		return p.fail("restricted key", err)
 	}
@@ -374,16 +379,38 @@ func (p *provisioner) verify(ctx context.Context, home, keyFile string) (Provisi
 	check("key restrictions", err == nil && out == p.res.AuthLine && strings.Contains(out, ",restrict "), "the installed entry matches the restricted form")
 	out, err = p.remote(ctx, "", "systemctl", "is-active", s.timer()+".timer")
 	check("timer active", err == nil && out == "active", s.timer()+".timer")
+	listSnaps := func() (map[string]bool, error) {
+		o, err := p.remote(ctx, "", "zfs", "list", "-H", "-t", "snapshot", "-o", "name", "-d", "1", p.res.Dataset)
+		known := map[string]bool{}
+		for _, l := range strings.Split(o, "\n") {
+			known[strings.TrimSpace(l)] = true
+		}
+		return known, err
+	}
+	before, berr := listSnaps()
+	if berr != nil {
+		before = map[string]bool{} // no snapshot exists yet
+	}
 	if _, err = p.remote(ctx, "", "systemctl", "start", s.timer()+".service"); err == nil {
-		out, err = p.remote(ctx, "", "zfs", "list", "-H", "-t", "snapshot", "-o", "name", "-d", "1", p.res.Dataset)
-		check("snapshot job", err == nil && strings.Contains(out, "@strata-auto-"), "the timer's job takes a storage snapshot")
+		after, aerr := listSnaps()
+		fresh := false
+		for n := range after {
+			fresh = fresh || (strings.Contains(n, "@strata-auto-") && !before[n])
+		}
+		check("snapshot job", aerr == nil && fresh, "running the timer's job takes a new storage snapshot")
 	} else {
 		check("snapshot job", false, Excerpt(err.Error()))
 	}
 	if s.Probe != nil {
 		got, perr := s.Probe(ctx, acct)
-		// A shell would answer; the repository service refuses or stays silent.
-		check("no shell", !strings.Contains(got, ProbeMarker), "the key cannot open a shell"+probeNote(perr))
+		// A shell would answer; the repository service refuses or stays silent. An
+		// ssh failure (status 255: refused key, unreachable host) proves nothing.
+		switch {
+		case perr != nil && (strings.Contains(perr.Error(), "status 255") || strings.Contains(strings.ToLower(perr.Error()), "permission denied")):
+			check("no shell", false, "the key could not log in at all, so nothing was proven about its restrictions: "+Excerpt(perr.Error()))
+		default:
+			check("no shell", !strings.Contains(got, ProbeMarker), "the key logs in but cannot open a shell"+probeNote(perr))
+		}
 	}
 	if len(bad) > 0 {
 		return p.res, fmt.Errorf("verification failed: %s", strings.Join(bad, ", "))

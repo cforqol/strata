@@ -15,3 +15,4 @@
 2026-12-16T00:10Z history: append_only config + init --history choice; forget and purge behind a storage snapshot with rollback (ADR 0018)
 2026-12-16T00:20Z purge rollback also drops borg client cache and manifest-time record, else borg rejects the rolled-back repository (ADR 0018)
 2026-12-16T01:30Z provision: administrator ssh target separate from the restricted backup key; one dataset per client; retention rule enforced before contact (ADR 0019)
+2026-12-16T03:00Z qa round 1: purge/forget take the run lock; in-use detection via borg mounts and repository lock roster; provisioning refuses symlinks and proves a new snapshot and a real login (ADR 0018, 0019)

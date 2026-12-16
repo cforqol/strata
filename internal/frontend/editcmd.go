@@ -160,15 +160,32 @@ func mainPaths(job config.Job) []string {
 	return out
 }
 
+// escapeGlob makes a literal path match literally as an exclusion pattern,
+// which the engine reads as a glob: a folder called "[x]" must not turn into
+// a character class that matches something else.
+func escapeGlob(p string) string {
+	var b strings.Builder
+	for _, r := range p {
+		switch r {
+		case '*', '?', '[':
+			b.WriteString("[" + string(r) + "]")
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 func (a *App) editPath(verb string, oj *config.OverlayJob, job config.Job, p string) (editChange, error) {
 	main := mainPaths(job)
+	ex := escapeGlob(p) // how p appears in the exclusion list
 	switch verb {
 	case "add":
 		if _, err := os.Lstat(p); err != nil {
 			_, _ = fmt.Fprintf(a.Err, "strata: warning: %s does not exist right now; it is added anyway\n", sanitizeName(p))
 		}
 		reincluded := false
-		if i := indexOf(oj.Exclude, p); i >= 0 {
+		if i := indexOf(oj.Exclude, ex); i >= 0 {
 			oj.Exclude = without(oj.Exclude, i)
 			reincluded = true
 		}
@@ -187,16 +204,16 @@ func (a *App) editPath(verb string, oj *config.OverlayJob, job config.Job, p str
 			wasOverlay = true
 		}
 		if covers(append(append([]string{}, main...), oj.Include...), p) {
-			if indexOf(oj.Exclude, p) >= 0 {
+			if indexOf(oj.Exclude, ex) >= 0 {
 				return editChange{p, "already does not protect"}, nil
 			}
-			oj.Exclude = append(oj.Exclude, p)
+			oj.Exclude = append(oj.Exclude, ex)
 			return editChange{p, "no longer protects"}, nil
 		}
 		if wasOverlay {
 			return editChange{p, "no longer protects"}, nil
 		}
-		if indexOf(oj.Exclude, p) >= 0 {
+		if indexOf(oj.Exclude, ex) >= 0 {
 			return editChange{p, "already does not protect"}, nil
 		}
 		return editChange{}, errors.New("not protected by this job, so there is nothing to remove")

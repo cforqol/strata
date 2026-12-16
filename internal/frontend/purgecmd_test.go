@@ -392,26 +392,68 @@ func TestIntegrationForgetOneSnapshot(t *testing.T) {
 }
 
 func TestBorgMountDetection(t *testing.T) {
-	d := config.Destination{RepoPath: "/srv/borg/laptop"}
-	info := "36 25 0:31 / /mnt/b rw,nosuid - fuse.borgfs /srv/borg/laptop rw,user_id=1000\n" + "40 25 0:32 / /home rw - ext4 /dev/sda1 rw\n"
-	if got := borgMount(info, d); got != "mounted at /mnt/b" {
+	// The real format of a borg mount: fstype fuse.borgfs, source borgfs.
+	info := "36 25 0:31 / /mnt/b ro,nosuid,nodev,relatime shared:5 - fuse.borgfs borgfs ro,user_id=1000,group_id=1000\n" +
+		"40 25 0:32 / /home rw - ext4 /dev/sda1 rw\n"
+	if got := borgMount(info); !strings.Contains(got, "/mnt/b") {
 		t.Errorf("%q", got)
 	}
-	if got := borgMount(strings.ReplaceAll(info, "/srv/borg/laptop", "/srv/borg/laptop::snap"), d); got == "" {
-		t.Error("an archive mount counts")
+	if got := borgMount("40 25 0:32 / /home rw - ext4 /dev/sda1 rw\ngarbage\n\n"); got != "" {
+		t.Errorf("not a borg mount: %q", got)
 	}
-	if got := borgMount(strings.ReplaceAll(info, "/srv/borg/laptop", "/srv/borg/other"), d); got != "" {
-		t.Errorf("another repository is not ours: %q", got)
+	if got := borgMount("1 2 0:3 / - fuse.borgfs borgfs rw\n"); got == "" {
+		t.Error("a short line still counts")
 	}
-	r := config.Destination{Host: "nas", User: "b", RepoPath: "/r"}
-	if got := borgMount("1 2 0:3 / /m rw - fuse.borgfs ssh://b@nas/r rw\n", r); got == "" {
-		t.Error("remote mount")
+}
+
+type lockedBackend struct {
+	Backend
+	owners []adapter.LockOwner
+	err    error
+}
+
+func (l lockedBackend) LiveLocks() ([]adapter.LockOwner, error) { return l.owners, l.err }
+
+func TestMountedReasonUsesTheRepositoryLock(t *testing.T) {
+	a := &App{}
+	d := config.Destination{RepoPath: "/r"}
+	if got := a.mountedReason(d, lockedBackend{owners: []adapter.LockOwner{{PID: 4242}}}); !strings.Contains(got, "4242") {
+		t.Errorf("a live lock holder blocks the rewrite: %q", got)
 	}
-	if got := borgMount("garbage\n\n", d); got != "" {
-		t.Error(got)
+	if got := a.mountedReason(d, lockedBackend{}); strings.Contains(got, "process") {
+		t.Errorf("no lock holders: %q", got)
 	}
-	if (&App{}).mountedReason(d) == "unexpected" {
-		t.Error("unreachable")
+	if got := a.mountedReason(d, lockedBackend{err: errors.New("unreadable")}); strings.Contains(got, "process") {
+		t.Errorf("an unreadable roster must not invent a holder: %q", got)
+	}
+	if got := a.mountedReason(d, &fakeBackend{}); strings.Contains(got, "process") {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestPurgeRefusesWhileARunHoldsTheLock(t *testing.T) {
+	t.Parallel()
+	e := newPurgeEnv(t)
+	h := e.h
+	lock := filepath.Join(t.TempDir(), "run.lock")
+	h.app.LockPath = func() string { return lock }
+	unlock, ok, err := policy.FileLock(lock)
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	if code := h.run("purge", "--confirm", e.secret, e.secret); code != ExitConfig || !strings.Contains(h.err.String(), "holds the local lock") {
+		t.Errorf("purge: %d %s", code, h.err.String())
+	}
+	h.err.Reset()
+	if code := h.run("forget", "--confirm", "one", "one"); code != ExitConfig || !strings.Contains(h.err.String(), "holds the local lock") {
+		t.Errorf("forget: %d %s", code, h.err.String())
+	}
+	if len(e.store.calls) != 0 {
+		t.Errorf("a busy refusal must not take a storage snapshot: %v", e.store.calls)
+	}
+	unlock()
+	if code := h.run("purge", "--dry-run", e.secret); code != ExitOK {
+		t.Errorf("after the run ends the lock is free again: %d %s", code, h.err.String())
 	}
 }
 

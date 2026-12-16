@@ -82,7 +82,8 @@ type Destination struct {
 	// defaults to true for a remote repository and false for a local one.
 	AppendOnly bool
 	// StorageAdmin is the ssh target (user@host) that may manage the dataset;
-	// the restricted backup key cannot. Empty means this machine.
+	// the restricted backup key cannot. Empty means the destination host as
+	// the default ssh user, or this machine when the repository is local.
 	StorageAdmin string
 }
 

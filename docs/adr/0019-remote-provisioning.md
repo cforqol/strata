@@ -19,6 +19,10 @@ Plan 11. `strata provision --admin USER@HOST --dataset-root DS --client NAME --p
   repository service inside the path. Public keys carrying their own options, several keys, odd key
   types or odd comments are refused before anything runs. `--history` (default from the configuration,
   else append-only) decides the `--append-only` flag (ADR 0018).
+- **Overwrites, never follows links.** The account's `authorized_keys` is dedicated to strata and is
+  rewritten to exactly one entry (another key the administrator added there is removed; use a second
+  account for that). Because the writes run as administrator, provisioning refuses when `.ssh` or
+  `authorized_keys` is a symbolic link.
 - **Snapshot timer.** A systemd timer runs a small script (installed as
   `/usr/local/sbin/strata-snapshot-NAME`) that takes `strata-auto-<UTC time>` storage snapshots and removes
   only its own that are older than `--storage-retention` (default 400 days). Snapshots with other names
@@ -30,8 +34,10 @@ Plan 11. `strata provision --admin USER@HOST --dataset-root DS --client NAME --p
   refuses before contacting the server.
 - **Verification pass.** After setup each step is checked and reported: dataset, repository owner, the
   installed key entry matching the restricted form, timer active, the timer's job really taking a
-  snapshot (it is run once), and, with `--identity`, that the key cannot open a shell (a command that a
-  shell would answer is refused or silent). Any failed check fails the run with the exact names.
+  *new* snapshot (it is run once and the snapshot list compared before and after), and, with
+  `--identity`, that the key logs in but cannot open a shell (a command that a shell would answer is
+  refused or silent). A login failure (ssh status 255, permission denied) proves nothing and fails the
+  check. Any failed check fails the run with the exact names.
 - **Idempotent, config untouched.** A second run reuses the dataset and account and rewrites the key and
   timer files to the expected content. The configuration file is never edited; the command prints the
   `[destination]` lines to paste.

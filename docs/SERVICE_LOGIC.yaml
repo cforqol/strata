@@ -46,7 +46,7 @@ rules:
   - id: LOGIC-021
     rule: SQLite holds only the disposable index; every other persisted file is plain text or rebuildable, and deleting all derived files loses nothing (ADR 0017).
   - id: LOGIC-022
-    rule: forget and purge change nothing unless the user restated the target, the repository is neither mounted nor append-only, and a storage snapshot exists (or the user explicitly opted out); any failure or interrupt afterwards restores that snapshot.
+    rule: forget and purge change nothing unless the user restated the target, no run, mount or other holder uses the repository (they hold the local run lock themselves), it is not append-only, and a storage snapshot exists (or the user explicitly opted out); any failure or interrupt afterwards restores that snapshot.
   - id: LOGIC-023
     rule: Purge removes the path from every snapshot that held it, proves it is gone before finishing, and scrubs it from the index; safety snapshots are kept for the configured grace period, derived from their names.
   - id: LOGIC-024

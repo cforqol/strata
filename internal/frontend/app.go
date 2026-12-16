@@ -138,6 +138,9 @@ func (b borgBackend) VerifyRepo() policy.VerifyRepo { return b.cl }
 // PolicyRepo hands the policy layer the engine operations a run needs.
 func (b borgBackend) PolicyRepo() policy.Repo { return b.cl }
 
+// LiveLocks reports who may hold the repository (see adapter.Client.LiveLocks).
+func (b borgBackend) LiveLocks() ([]adapter.LockOwner, error) { return b.cl.LiveLocks() }
+
 // PurgeRepo hands the policy layer what a purge or forget needs.
 func (b borgBackend) PurgeRepo() policy.PurgeRepo { return b.cl }
 

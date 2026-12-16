@@ -110,3 +110,25 @@ func (c *Client) ClearStaleLocks(ctx context.Context) (int, error) {
 	c.log.Warn("cleared stale repository lock", "owners", len(owners))
 	return len(owners), nil
 }
+
+// LiveLocks lists the owners that may still hold a local repository's lock:
+// owners on this host whose process is alive, and owners on other hosts (which
+// cannot be checked). A running backup or a `borg mount` shows up here. Remote
+// repositories cannot be inspected and report nothing.
+func (c *Client) LiveLocks() ([]LockOwner, error) {
+	if !isLocalRepo(c.cfg.Repo) {
+		return nil, nil
+	}
+	owners, err := c.Locks()
+	if err != nil {
+		return nil, err
+	}
+	host, herr := c.hostname()
+	var live []LockOwner
+	for _, o := range owners {
+		if herr != nil || !sameHost(o.Host, host) || c.alive(o.PID) {
+			live = append(live, o)
+		}
+	}
+	return live, nil
+}

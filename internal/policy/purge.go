@@ -21,6 +21,7 @@ var (
 	ErrNoSafetyNet    = errors.New("no storage dataset is configured, so there is no safety snapshot to fall back on")
 	ErrNoSpace        = errors.New("not enough free space for a full rewrite")
 	ErrNothingToPurge = errors.New("the path is in none of the snapshots")
+	ErrBusy           = errors.New("another strata run holds the local lock; try again when it has finished")
 )
 
 // PurgeRepo is what a purge needs from the engine.
@@ -67,6 +68,10 @@ type PurgeDeps struct {
 	// Reindex drops what the index knows about rewritten snapshots.
 	Reindex func(ctx context.Context) error
 	Now     func() time.Time
+	// Lock takes the local run lock without waiting: a backup that wrote
+	// between the safety snapshot and a rollback would be lost. ok=false
+	// means a run is active. nil skips locking (tests).
+	Lock func() (unlock func(), ok bool, err error)
 	// Progress receives each step as it completes.
 	Progress func(PurgeStep)
 }
@@ -135,6 +140,11 @@ func Purge(ctx context.Context, d PurgeDeps, req PurgeRequest) (res PurgeResult,
 			return res, fmt.Errorf("%w (%s)", ErrMounted, why)
 		}
 	}
+	unlock, err := d.acquire()
+	if err != nil {
+		return res, err
+	}
+	defer unlock()
 	step := func(n int, name, status, detail string) {
 		s := PurgeStep{N: n, Name: name, Status: status, Detail: detail}
 		res.Steps = append(res.Steps, s)
@@ -263,6 +273,21 @@ func Purge(ctx context.Context, d PurgeDeps, req PurgeRequest) (res PurgeResult,
 		step(8, "retain safety snapshot", "skipped", "no safety snapshot was taken")
 	}
 	return res, nil
+}
+
+// acquire takes the local run lock, or reports that a run is active.
+func (d PurgeDeps) acquire() (func(), error) {
+	if d.Lock == nil {
+		return func() {}, nil
+	}
+	unlock, ok, err := d.Lock()
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("cannot take the local run lock: %w", err)
+	case !ok:
+		return nil, ErrBusy
+	}
+	return unlock, nil
 }
 
 func (d PurgeDeps) space(ctx context.Context) (free, need int64, known bool, err error) {

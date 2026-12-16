@@ -18,15 +18,17 @@ const testKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGQkT1x3m9dP0Zyq5w7eXhYb2s6
 
 // fakeServer plays the administrator side of provisioning.
 type fakeServer struct {
-	calls    []string
-	datasets map[string]bool
-	users    map[string]string
-	files    map[string]string
-	timers   map[string]string
-	snaps    []string
-	failOn   string // a command word that fails
-	badMount string
-	noSnap   bool
+	calls     []string
+	datasets  map[string]bool
+	users     map[string]string
+	files     map[string]string
+	timers    map[string]string
+	snaps     []string
+	failOn    string // a command word that fails
+	badMount  string
+	noSnap    bool
+	noNewSnap bool
+	symlink   string
 }
 
 func newServer() *fakeServer {
@@ -88,12 +90,16 @@ func (f *fakeServer) run(_ context.Context, argv []string, stdin []byte) ([]byte
 				return []byte(u + "\n"), nil
 			}
 		}
+	case "test":
+		if f.symlink != "" && cmd[len(cmd)-1] == f.symlink {
+			return nil, errors.New("is a symlink")
+		}
 	case "systemctl":
 		if cmd[1] == "is-active" {
 			return []byte("active\n"), nil
 		}
-		if cmd[1] == "start" {
-			f.snaps = append(f.snaps, "tank/backups/laptop@strata-auto-20260101T000000Z")
+		if cmd[1] == "start" && !f.noNewSnap {
+			f.snaps = append(f.snaps, fmt.Sprintf("tank/backups/laptop@strata-auto-2026010%dT000000Z", len(f.snaps)))
 		}
 	}
 	return nil, nil
@@ -234,6 +240,37 @@ func TestProvisionFailuresAreReported(t *testing.T) {
 	}
 }
 
+func TestProvisionRefusesToWriteThroughSymlinks(t *testing.T) {
+	srv := newServer()
+	srv.symlink = "/home/strata-laptop/.ssh/authorized_keys"
+	res, err := Provision(context.Background(), srv.run, goodSpec(), nil)
+	if err == nil || !strings.Contains(err.Error(), "symbolic link") || res.Steps[len(res.Steps)-1].Status != "failed" {
+		t.Fatalf("%v", err)
+	}
+	if _, ok := srv.files[srv.symlink]; ok {
+		t.Error("the file behind a symlink must not be written")
+	}
+}
+
+func TestProvisionLaterStepFailures(t *testing.T) {
+	for _, on := range []string{"install -d -m 0700 -o strata-laptop /home", "chown strata-laptop", "chmod 0600", "chmod 0755", "tee /etc/systemd/system", "tee /usr/local/sbin", "systemctl start"} {
+		srv := newServer()
+		srv.failOn = on
+		if _, err := Provision(context.Background(), srv.run, goodSpec(), nil); err == nil {
+			t.Errorf("%q: a failing step must fail the run", on)
+		}
+	}
+}
+
+func TestProvisionSnapshotJobMustBeNew(t *testing.T) {
+	srv := newServer()
+	srv.snaps = []string{"tank/backups/laptop@strata-auto-20250101T000000Z"}
+	srv.noNewSnap = true
+	if _, err := Provision(context.Background(), srv.run, goodSpec(), nil); err == nil || !strings.Contains(err.Error(), "snapshot job") {
+		t.Fatalf("an old snapshot must not satisfy the check: %v", err)
+	}
+}
+
 func TestProvisionProbe(t *testing.T) {
 	srv := newServer()
 	s := goodSpec()
@@ -241,6 +278,13 @@ func TestProvisionProbe(t *testing.T) {
 	res, err := Provision(context.Background(), srv.run, s, nil)
 	if err != nil || res.Steps[len(res.Steps)-1].Name != "verify no shell" {
 		t.Fatalf("a refused command means the key is restricted: %v", err)
+	}
+	s.Probe = func(context.Context, string) (string, error) {
+		return "", errors.New("exit status 255: Permission denied (publickey)")
+	}
+	srv = newServer()
+	if _, err := Provision(context.Background(), srv.run, s, nil); err == nil || !strings.Contains(err.Error(), "no shell") {
+		t.Fatalf("a key that cannot even log in proves nothing: %v", err)
 	}
 	srv = newServer()
 	s.Probe = func(context.Context, string) (string, error) { return ProbeMarker + "\n", nil }

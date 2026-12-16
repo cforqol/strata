@@ -42,6 +42,11 @@ func Forget(ctx context.Context, d PurgeDeps, req ForgetRequest) (res PurgeResul
 			return res, fmt.Errorf("%w (%s)", ErrMounted, why)
 		}
 	}
+	unlock, err := d.acquire()
+	if err != nil {
+		return res, err
+	}
+	defer unlock()
 	step := func(n int, name, status, detail string) {
 		s := PurgeStep{N: n, Name: name, Status: status, Detail: detail}
 		res.Steps = append(res.Steps, s)

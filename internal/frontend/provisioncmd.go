@@ -31,7 +31,7 @@ Storage retention must be longer than the retention of every job, or it is refus
 Safe to repeat. Your configuration file is not changed: paste the printed [destination] lines into it.
 `
 
-// capturedIn runs argv with stdin and returns its standard output.
+// defaultCaptureIn runs argv with stdin and returns its standard output.
 func defaultCaptureIn(ctx context.Context, argv []string, stdin []byte) ([]byte, error) {
 	if len(argv) == 0 || argv[0] == "" {
 		return nil, errors.New("empty command")
