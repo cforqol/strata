@@ -19,3 +19,4 @@
 2026-12-15T23:58Z qa round 2: borg mounts matched in both mountinfo spellings; SIGHUP handled unless inherited as ignored (nohup) (ADR 0018)
 2026-12-16T00:30Z release: 0.7.0 gate passed (qa round 3 PASS, coverage 91.1%, lint 0)
 2026-12-16T02:00Z 1.0.0 content complete: mount, fuzz, CI hardening, docs, security review; QA round 1 findings fixed
+2026-12-16T03:00Z release: 1.0.0 tagged and published with checksummed binaries; roadmap complete
