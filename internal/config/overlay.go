@@ -42,6 +42,9 @@ func mergeOverlay(cfg *Config, src []byte, file string, env Env) error {
 			if err != nil || !isAbs(e) || strings.ContainsRune(e, 0) {
 				return v.fail("job", i, "include", "include %q must be absolute or start with ~/", p)
 			}
+			if n := len(job.Paths); len(appendUnique(job.Paths, e)) > n {
+				job.OverlayPaths = append(job.OverlayPaths, e)
+			}
 			job.Paths = appendUnique(job.Paths, e)
 		}
 		for _, p := range oj.Exclude {

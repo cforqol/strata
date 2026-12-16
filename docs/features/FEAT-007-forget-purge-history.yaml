@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+id: FEAT-007
+name: Forget one snapshot, purge a path from history, append-only choice
+status: implemented
+version: 0.7.0
+tickets: [37, 38, 39]
+description: Explicit, confirmed, rollback-protected rewrites of history behind a storage snapshot, and the one-time append-only versus purgeable choice at setup.
+commands:
+  - strata forget [--confirm NAME] [--no-safety-snapshot] SNAPSHOT
+  - strata purge [--dry-run] [--confirm PATH] [--no-safety-snapshot] PATH
+  - strata init --history append-only|purgeable
+verification:
+  - Real borg end to end with a directory-copy storage layer. Purge removes the path from exactly the snapshots that held it, keeps everything else, verifies structure, scrubs the index.
+  - A failing step and an interrupt mid-rewrite both restore the full history and leave a repository that verifies and can be purged again.
+  - Refusals (wrong or missing confirmation, hostile paths, mounted, append-only, no dataset) are proven to change nothing and take no storage snapshot.
+  - The ZFS command shapes and the rejection of hostile names are unit tested.
+limitations:
+  - Reversible only by restoring the storage snapshot; ZFS is the only shipped storage layer.
+  - Mount detection is Linux only.

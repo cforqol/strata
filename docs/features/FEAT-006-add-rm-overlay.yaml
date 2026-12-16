@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+id: FEAT-006
+name: Add and remove protected paths through the tool-owned overlay
+status: implemented
+version: 0.7.0
+tickets: [36]
+description: strata add / rm edit a plain-text overlay merged at load time; the user's configuration file is never modified.
+commands:
+  - strata add [--job J] [--exclude] ARG...
+  - strata rm [--job J] [--exclude] ARG...
+verification:
+  - Lifecycle tested (add, repeat, covered, rm, re-add, exclusions) with the configuration file proven byte-identical.
+  - Overlay writes tested for atomic replace, previous-version backup, pruning, removal when empty, concurrent edits and invalid files left untouched.
+limitations:
+  - Takes effect with the next snapshot; existing snapshots never change.

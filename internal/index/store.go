@@ -319,3 +319,14 @@ func (s *Store) Complete(ctx context.Context, name string) bool {
 	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM snapshots WHERE name=? AND status=?`, name, statusComplete).Scan(&one)
 	return err == nil
 }
+
+// Scrub rewrites the database file so that rows deleted earlier (a purged
+// secret's path names) no longer sit in free pages or the write-ahead log.
+func (s *Store) Scrub(ctx context.Context) error {
+	for _, q := range []string{`PRAGMA wal_checkpoint(TRUNCATE)`, `VACUUM`, `PRAGMA wal_checkpoint(TRUNCATE)`} {
+		if _, err := s.wdb.ExecContext(ctx, q); err != nil {
+			return fmt.Errorf("index scrub: %w", busy(err))
+		}
+	}
+	return nil
+}

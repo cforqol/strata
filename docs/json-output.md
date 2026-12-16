@@ -81,6 +81,18 @@ the version is unchanged from the previous snapshot, `present`, `size`, `mtime`)
 `jobs`: per job `job`, `last_attempt`, `last_success`, `duration_seconds`, `bytes`, `snapshot_name`,
 `snapshot_id`, `result`, `exit_code`, `error` (bounded excerpt).
 
+### `add`, `rm`
+`job`, `changes` (per argument `path`, `action`), `overlay` (the file written).
+
+### `purge`, `forget`
+`ok`, `steps` (per step `step`, `name`, `status` of `ok`, `skipped`, `warning` or `failed`, `detail`),
+`affected` (snapshot names), `safety_snapshot`, `rolled_back`, `expired`, plus `path` and `dry_run` (purge)
+or `snapshot` (forget); `error` when `ok` is false.
+
+### `provision`
+`ok`, `steps` (`name`, `status` of `ok`, `skipped` or `failed`, `detail`), `dataset`, `mountpoint`,
+`repo_path`, `account`, `timer`, `append_only`; `error` when `ok` is false.
+
 ### `home` (no destination configured)
 `{"configured": false, "setup_command": "…", "config_path": "…"}`.
 

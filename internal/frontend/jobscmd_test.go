@@ -20,6 +20,7 @@ import (
 )
 
 type jobEnv struct {
+	fx    *borgtest.Fixture
 	h     *harness
 	cfg   *config.Config
 	src   string
@@ -43,7 +44,7 @@ func newJobEnv(t *testing.T) *jobEnv {
 			t.Fatal(err)
 		}
 	}
-	e := &jobEnv{src: src, state: filepath.Join(base, "state", "state.json")}
+	e := &jobEnv{fx: fx, src: src, state: filepath.Join(base, "state", "state.json")}
 	e.cfg = &config.Config{
 		Destination: config.Destination{RepoPath: fx.Repo, WakeTimeout: 20 * time.Second},
 		Jobs: []config.Job{
