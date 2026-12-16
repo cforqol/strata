@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 phase: execute
-milestone: 0.7.0
+milestone: 0.7.0 (released)
 branch: 0.7.0
 tickets:
-  done: [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,46,25,26,27,28,29,30,49,31,32,33,34,35]
-  queue: [36,37,38,39,40]
+  done: [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,46,25,26,27,28,29,30,49,31,32,33,34,35,36,37,38,39,40]
+  queue: []
   parked: []
 baselines:
   suite_seconds: 45
-  coverage_total_percent: 95.8
+  coverage_total_percent: 91.1
 decisions: docs/plan/DECISIONS.log
 last_release: "0.6.0 (https://github.com/cforqol/strata/releases/tag/0.6.0)"
 notes:
