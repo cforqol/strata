@@ -81,6 +81,7 @@ type App struct {
 	StatePath       func() string                                                          // default: the XDG state location of the run record
 	LockPath        func() string                                                          // default: the XDG state location of the run lock
 	Dial            func(ctx context.Context, addr string) error                           // reachability probe of a remote destination
+	MountInfo       func() string                                                          // mount table text (default: the kernel mountinfo); injectable for tests
 	RunCmd          func(ctx context.Context, argv []string) error                         // runs hooks and the wake relay (argv, never a shell)
 	Sleep           func(ctx context.Context, d time.Duration) error                       // waits between wake polls
 	CaptureIn       func(ctx context.Context, argv []string, stdin []byte) ([]byte, error) // runs a command with input (server provisioning)
@@ -140,6 +141,12 @@ func (b borgBackend) PolicyRepo() policy.Repo { return b.cl }
 
 // LiveLocks reports who may hold the repository (see adapter.Client.LiveLocks).
 func (b borgBackend) LiveLocks() ([]adapter.LockOwner, error) { return b.cl.LiveLocks() }
+
+// Mount and Unmount expose the repository as a filesystem.
+func (b borgBackend) Mount(ctx context.Context, archive, mp string) error {
+	return b.cl.Mount(ctx, archive, mp)
+}
+func (b borgBackend) Unmount(ctx context.Context, mp string) error { return b.cl.Unmount(ctx, mp) }
 
 // PurgeRepo hands the policy layer what a purge or forget needs.
 func (b borgBackend) PurgeRepo() policy.PurgeRepo { return b.cl }
@@ -210,6 +217,7 @@ Backup
   add [--job J] PATH...             protect another folder from the next snapshot on (tool-owned overlay)
   rm [--job J] PATH...              stop protecting a path in future snapshots (history is kept)
   provision --admin U@H ...         set up the backup server over ssh: dataset, restricted account, snapshot timer (strata provision -h)
+  mount [-s SEL | --all] DIR        expose a snapshot (or all) as a read-only filesystem; strata unmount DIR (strata mount -h)
   forget SNAPSHOT                   delete exactly one snapshot (asks you to restate its name; strata forget -h)
   purge PATH                        remove a path from EVERY snapshot (credentials; asks you to restate the path; strata purge -h)
   schedule install|show|remove      systemd timers for runs and verification (strata schedule -h)
@@ -301,6 +309,10 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		run = a.verifyCmd
 	case "diagnose":
 		run = a.diagnoseCmd
+	case "mount":
+		run = a.mountCmd
+	case "unmount", "umount":
+		run = a.unmountCmd
 	case "forget":
 		run = a.forgetCmd
 	case "purge":

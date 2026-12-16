@@ -1,0 +1,60 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+# strata user guide
+
+strata is a file manager for Borg backups. It never changes how your data is stored; it makes the
+snapshots easy to browse, search and retrieve.
+
+## Install
+
+Download `strata-VERSION-linux-amd64` (or `-arm64`) and `SHA256SUMS` from the release page, check
+with `sha256sum -c --ignore-missing SHA256SUMS`, make the file executable and put it on your PATH.
+Install `borgbackup` 1.2 or newer 1.x. From source: `make build`.
+
+## First setup
+
+    strata init --repo-path /srv/borg/laptop --passphrase-file ~/.config/strata/pass --create-repo
+    strata schedule install
+
+`init` writes one configuration file, once, and prints the three things you must keep safe (see the
+disaster-recovery runbook). Choose append-only (safe against a compromised client) or purgeable
+(allows `strata purge`) here; the trade-off is stated at the prompt.
+
+## Everyday use
+
+| Goal | Command |
+| --- | --- |
+| See snapshots | `strata` or `strata list` |
+| Browse | `strata ls -l docs`, `strata shell` |
+| Find a file anywhere in history | `strata find invoice`, `strata history docs/a.txt` |
+| Get a file back | `strata get -s @~3d docs/a.txt .` |
+| Bulk work with normal tools | `strata mount DIR`, then `strata unmount DIR` |
+| Back up now | `strata run` |
+| Protect or stop protecting a path | `strata add PATH`, `strata rm PATH` |
+| Check health | `strata diagnose`, `strata status`, `strata verify --due` |
+
+Snapshot selectors: `@latest`, `@2024-11-20`, `@2024-11-20T15:04`, `@~3d`, or a snapshot name.
+Machine-readable output: add `--json` ([format](json-output.md)).
+
+## Removing data from history
+
+- `strata forget SNAPSHOT` deletes one snapshot after you restate its name.
+- `strata purge PATH` removes a path from every snapshot (a leaked secret, say). It takes a storage
+  snapshot first, rewrites, compacts, proves the path is gone and rolls back on failure. Use
+  `--dry-run` to preview. Both refuse while anything is mounted or a run is active.
+
+## Files strata keeps
+
+| File | Contents | If lost |
+| --- | --- | --- |
+| configuration (TOML) | what to protect, destination | rerun `strata init` |
+| `overlay.toml` | paths added or removed with `add`/`rm` (a `.bak` of the previous version is kept) | re-add paths |
+| `state.json` | last attempt and success per job | history of runs only |
+| search index (SQLite) | disposable search cache | rebuilds itself |
+
+Details in [ADR 0017](adr/0017-plain-text-persistence.md).
+
+## More
+
+- [Disaster recovery](runbooks/disaster-recovery.md)
+- [Capacity, retention and wake](runbooks/capacity-and-operations.md)
+- [Security review](security-review.md)

@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/cforqol/strata/internal/version"
 )
 
 func TestRunVersion(t *testing.T) {
@@ -14,7 +16,7 @@ func TestRunVersion(t *testing.T) {
 	if code := run([]string{"--version"}, &out); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	if !strings.HasPrefix(out.String(), "strata 0.") {
+	if !strings.HasPrefix(out.String(), "strata "+version.Version()+" ") {
 		t.Fatalf("unexpected output %q", out.String())
 	}
 }
