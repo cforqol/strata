@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # 8. Snapshot selector grammar
 
 Status: accepted

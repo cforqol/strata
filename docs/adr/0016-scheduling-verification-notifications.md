@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # 16. Scheduling, diagnosis, verification cadence, notifications
 
 Status: accepted

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # 10. One-time setup (`strata init`)
 
 Status: accepted

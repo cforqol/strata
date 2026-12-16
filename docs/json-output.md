@@ -1,9 +1,10 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Machine-readable output
 
 Every command that produces a result accepts the global flag `--json` (before the command:
 `strata --json ls docs`). Output is one JSON document on standard output; diagnostics and errors stay
 on standard error and the exit code keeps its meaning. `cat` streams raw bytes and rejects `--json`;
-`open` has nothing to report and rejects it too.
+`open` has nothing to report and rejects it too, and `shell` is interactive and rejects it as well.
 
 ## Versioning
 
@@ -74,8 +75,17 @@ the version is unchanged from the previous snapshot, `present`, `size`, `mtime`)
 `findings`: per finding `area`, `status` (`ok`, `warn`, `fail`), `detail`, `hint` (the command that helps); `exit_code`.
 
 ### `schedule`
-`action` (`install`, `show`, `remove`) with `units`, `enabled`, `calendar`, `random_delay_seconds`,
-`min_battery`, `installed`, `persistent`, `battery_condition`, `removed`.
+`action` (`install`, `show`, `remove`) with `directory` (the systemd user unit directory; `install` and
+`show`), `units`, `enabled`, `calendar`, `random_delay_seconds`, `min_battery`, `installed`, `persistent`,
+`battery_condition`, `removed`. `show` reports the installed values as `random_delay` (the unit's text) and
+`verify_calendar`. `schedule check` is the timers' start condition and prints no document.
+
+### `mount`
+`mountpoint` (absolute path), `snapshot` (the mounted snapshot name; empty with `all`), `all` (true when every
+snapshot is mounted, one folder each).
+
+### `unmount`
+`mountpoint` (absolute path).
 
 ### `status`
 `jobs`: per job `job`, `last_attempt`, `last_success`, `duration_seconds`, `bytes`, `snapshot_name`,

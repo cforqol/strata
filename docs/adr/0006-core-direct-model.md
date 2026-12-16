@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # 6. Core model and the direct implementation
 
 Status: accepted

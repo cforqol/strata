@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-phase: execute
+phase: execute  # 1.0.1 hardening; tickets 56-64 implemented, 65 (docs) in progress
 milestone: 1.0.1
 branch: 1.0.1
 tickets:
-  done: [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,46,25,26,27,28,29,30,49,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45]
-  queue: [56,57,58,59,60,61,62,63,64,65]
+  done: [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,46,25,26,27,28,29,30,49,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,56,57,58,59,60,61,62,63,64,65]
+  queue: []
   parked: []
 baselines:
   suite_seconds: 45
@@ -15,4 +15,3 @@ notes:
   - Go 1.24.5 at /tmp/opencode/goinst/go/bin, golangci-lint 2.16.0 at /tmp/opencode/gl; run lint before pushing.
   - Tag and branch share a name; push refs/tags/X and delete refs/heads/X explicitly.
   - No QA subagent tool was available; tickets were self-reviewed.
-  - 0.3.0 index: prefer pure-Go modernc.org/sqlite (ADR to write).

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # 18. Purge, forget and the history choice
 
 Status: accepted

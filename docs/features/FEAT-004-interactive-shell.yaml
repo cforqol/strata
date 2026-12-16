@@ -14,4 +14,4 @@ verification:
   - Whole sessions run against an in-memory repository, in script mode and through the interactive loop with a fake terminal.
   - Smoke-tested on a real pseudo-terminal against a real borg repository (completion, cd, ls, exit status).
 limitations:
-  - No globbing, pipes or aliases by design; mount is a later milestone.
+  - No globbing, pipes or aliases by design; mounting is a separate command (FEAT-009, shipped in 1.0.0), not part of the shell. The shell rejects --json.

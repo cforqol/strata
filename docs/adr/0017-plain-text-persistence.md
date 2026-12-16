@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # 17. Plain-text persistence and the tool-owned overlay
 
 Status: accepted

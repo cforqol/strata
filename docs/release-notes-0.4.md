@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # strata 0.4.0
 
 Backups as policy: named jobs, a safe run sequence, wake-on-LAN and a health record.

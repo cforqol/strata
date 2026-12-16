@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # strata 0.6.0
 
 Unattended and trustworthy: scheduling, diagnosis, verification and notifications.
