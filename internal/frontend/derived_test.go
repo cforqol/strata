@@ -3,10 +3,14 @@
 package frontend
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/cforqol/strata/internal/adapter"
 )
 
 // ADR 0017: every file strata derives (the search index, the run record) is
@@ -52,5 +56,13 @@ func TestIntegrationDeletingDerivedFilesLosesNothing(t *testing.T) {
 func TestSanitizeNameStripsDirectionalOverrides(t *testing.T) {
 	if got := sanitizeName("invoice\u202efdp.exe\u200b"); strings.ContainsAny(got, "\u202e\u200b") {
 		t.Fatalf("%q", got)
+	}
+}
+
+func TestClassifyTimeoutIsUnreachable(t *testing.T) {
+	for _, err := range []error{context.DeadlineExceeded, fmt.Errorf("wrapped: %w", context.DeadlineExceeded), &adapter.Error{Kind: adapter.KindTimeout}} {
+		if code, _ := classify(err); code != ExitUnreachable {
+			t.Errorf("%v: exit %d", err, code)
+		}
 	}
 }

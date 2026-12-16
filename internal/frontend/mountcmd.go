@@ -117,6 +117,13 @@ func emptyDir(p string) error {
 	return nil
 }
 
+// warnActiveMount tells the user, before a run, that a mount holds the repository.
+func (a *App) warnActiveMount() {
+	if why := a.activeMountWarning(); why != "" && !a.json {
+		_, _ = fmt.Fprintf(a.Err, "strata: warning: %s; the run may wait for it or fail on the repository lock\n", why)
+	}
+}
+
 // activeMountWarning is shown before a run when a borg mount exists: it holds
 // the repository, and a run may have to wait for it (plan 18.2).
 func (a *App) activeMountWarning() string {

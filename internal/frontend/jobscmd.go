@@ -184,9 +184,7 @@ func (a *App) runJobs(ctx context.Context, b Backend, names string) int {
 			return ib.IndexFS().Store().IndexMissing(ctx, ib.IndexSource(), snaps, nil)
 		}
 	}
-	if why := a.activeMountWarning(); why != "" && !a.json {
-		_, _ = fmt.Fprintf(a.Err, "strata: warning: %s; the run may wait for it or fail on the repository lock\n", why)
-	}
+	a.warnActiveMount()
 	rep, err := r.Run(ctx, jobs)
 	if err != nil {
 		return a.failCode(err)
