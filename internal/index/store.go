@@ -11,7 +11,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -87,16 +89,28 @@ func Open(path string, log *slog.Logger) (*Store, error) {
 		return nil, fmt.Errorf("index: %w", err)
 	}
 	s := &Store{path: path, log: log.With("component", "index")}
+	if err := precreate(path); err != nil {
+		return nil, fmt.Errorf("index: %w", err)
+	}
 	if err := s.connect(); err != nil {
-		// Not a database (corrupt or foreign file): the index is disposable.
+		// A damaged index is disposable, but only a file that is ours to
+		// discard (empty or SQLite) is ever deleted, and never because the
+		// database was merely busy.
+		if !isMissingSchema(err) || !discardable(path) {
+			return nil, fmt.Errorf("index: %s is not a usable index and is not removed automatically: %w", path, err)
+		}
 		s.log.Info("index file unreadable; recreating", "err", err)
 		for _, suffix := range []string{"", "-wal", "-shm"} {
 			_ = os.Remove(path + suffix)
+		}
+		if err := precreate(path); err != nil {
+			return nil, fmt.Errorf("index: %w", err)
 		}
 		if err := s.connect(); err != nil {
 			return nil, err
 		}
 	}
+	restrict(path)
 	ok, err := s.schemaOK()
 	if err != nil && !isMissingSchema(err) {
 		// Busy or otherwise transient: never wipe a healthy index because of it.
@@ -141,13 +155,51 @@ func isMissingSchema(err error) bool {
 	return strings.Contains(m, "no such table") || strings.Contains(m, "not a database") || strings.Contains(m, "malformed")
 }
 
+// precreate makes the database file with mode 0600 so it is never readable by
+// others, whatever the umask: it lists every backed-up path name.
+func precreate(path string) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- the configured index path
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+// restrict closes the database, journal and shared-memory files to everyone but the owner.
+func restrict(path string) {
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if err := os.Chmod(path+suffix, 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
+			slog.Default().Debug("index: cannot restrict file", "file", path+suffix, "err", err)
+		}
+	}
+}
+
+// discardable reports whether the file at path is empty or starts with the
+// SQLite magic, i.e. is something strata may delete and recreate.
+func discardable(path string) bool {
+	f, err := os.Open(path) // #nosec G304 -- the configured index path
+	if err != nil {
+		return true
+	}
+	defer func() { _ = f.Close() }()
+	head := make([]byte, len(sqliteMagic))
+	n, _ := io.ReadFull(f, head)
+	return n == 0 || string(head[:n]) == sqliteMagic
+}
+
+const sqliteMagic = "SQLite format 3\x00"
+
 func (s *Store) dsn(immediate bool) string {
-	q := "?_pragma=busy_timeout(" + strconv.Itoa(busyTimeoutMS) + ")&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
+	q := url.Values{}
+	q.Add("_pragma", "busy_timeout("+strconv.Itoa(busyTimeoutMS)+")")
+	q.Add("_pragma", "journal_mode(WAL)")
+	q.Add("_pragma", "synchronous(NORMAL)")
 	if immediate {
 		// Writers queue for the write lock when they begin instead of failing late.
-		q += "&_txlock=immediate"
+		q.Set("_txlock", "immediate")
 	}
-	return "file:" + s.path + q
+	u := url.URL{Scheme: "file", Opaque: (&url.URL{Path: s.path}).EscapedPath(), RawQuery: q.Encode()}
+	return u.String()
 }
 
 func (s *Store) connect() error {
