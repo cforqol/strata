@@ -86,7 +86,9 @@ func newHarness(env map[string]string) *harness {
 		Getenv: func(k string) string { return env[k] },
 		Now:    func() time.Time { return epoch },
 		Loc:    time.UTC,
-		Open:   func(s Settings, _ *slog.Logger) (Backend, error) { h.settings = s; return h.be, nil },
+		// Hermetic: never read the host mount table (another test may hold a real mount).
+		MountInfo: func() string { return "" },
+		Open:      func(s Settings, _ *slog.Logger) (Backend, error) { h.settings = s; return h.be, nil },
 		LoadConfig: func(p string) (*config.Config, error) {
 			return nil, &config.Error{File: p, Msg: "cannot read configuration: no such file", Err: os.ErrNotExist}
 		},

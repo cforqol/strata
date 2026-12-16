@@ -92,10 +92,8 @@ func (a *App) mountedReason(d config.Destination, b Backend) string {
 	if a.Mounted != nil {
 		return a.Mounted(d)
 	}
-	if info, err := os.ReadFile("/proc/self/mountinfo"); err == nil {
-		if why := borgMount(string(info)); why != "" {
-			return why
-		}
+	if why := borgMount(a.mountTable()); why != "" {
+		return why
 	}
 	if lb, ok := b.(lockInspector); ok {
 		if owners, err := lb.LiveLocks(); err == nil && len(owners) > 0 {

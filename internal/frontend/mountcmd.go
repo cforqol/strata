@@ -127,12 +127,17 @@ func (a *App) warnActiveMount() {
 // activeMountWarning is shown before a run when a borg mount exists: it holds
 // the repository, and a run may have to wait for it (plan 18.2).
 func (a *App) activeMountWarning() string {
+	return borgMount(a.mountTable())
+}
+
+// mountTable is the mount table text: the injected one, else the kernel's.
+func (a *App) mountTable() string {
 	if a.MountInfo != nil {
-		return borgMount(a.MountInfo())
+		return a.MountInfo()
 	}
 	b, err := os.ReadFile("/proc/self/mountinfo")
 	if err != nil {
 		return ""
 	}
-	return borgMount(string(b))
+	return string(b)
 }
