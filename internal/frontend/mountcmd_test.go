@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -134,5 +135,33 @@ func TestActiveMountWarning(t *testing.T) {
 	e.h.app.MountInfo = func() string { return "36 25 0:30 / / rw - ext4 /dev/sda1 rw\n" }
 	if w := e.h.app.activeMountWarning(); w != "" {
 		t.Fatalf("no mount, no warning: %s", w)
+	}
+}
+
+func TestOpenRefusesAHostileTemporaryFolder(t *testing.T) {
+	for name, setup := range map[string]func(base, victim string){
+		"symlink":      func(base, victim string) { _ = os.Symlink(victim, base) },
+		"open to all":  func(base, _ string) { _ = os.Mkdir(base, 0o755) },
+		"not a folder": func(base, _ string) { _ = os.WriteFile(base, nil, 0o600) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _ := memHarness(t)
+			h.app.Opener = func(context.Context, string) error { t.Error("must not open"); return nil }
+			tmp, victim := t.TempDir(), t.TempDir()
+			old := filepath.Join(victim, "copy-precious")
+			if err := os.Mkdir(old, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			past := h.app.Now().Add(-72 * time.Hour)
+			_ = os.Chtimes(old, past, past)
+			h.app.TempDir = func() string { return tmp }
+			setup(filepath.Join(tmp, "strata-open-"+strconv.Itoa(os.Getuid())), victim)
+			if code := h.run("open", "docs/keep.txt"); code == ExitOK || !strings.Contains(h.err.String(), "private folder") {
+				t.Fatalf("%d %s", code, h.err.String())
+			}
+			if !exists(old) {
+				t.Fatal("a refused open must delete nothing")
+			}
+		})
 	}
 }
