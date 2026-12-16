@@ -194,6 +194,7 @@ func (s *Store) dsn(immediate bool) string {
 	q.Add("_pragma", "busy_timeout("+strconv.Itoa(busyTimeoutMS)+")")
 	q.Add("_pragma", "journal_mode(WAL)")
 	q.Add("_pragma", "synchronous(NORMAL)")
+	q.Add("_pragma", "secure_delete(ON)") // freed pages (purged path names) are zeroed
 	if immediate {
 		// Writers queue for the write lock when they begin instead of failing late.
 		q.Set("_txlock", "immediate")
@@ -370,6 +371,18 @@ func (s *Store) Complete(ctx context.Context, name string) bool {
 	var one int
 	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM snapshots WHERE name=? AND status=?`, name, statusComplete).Scan(&one)
 	return err == nil
+}
+
+// Discard closes the store and deletes its files. The index is disposable and
+// rebuilds itself on next use.
+func (s *Store) Discard() error {
+	err := s.Close()
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if rerr := os.Remove(s.path + suffix); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+			err = errors.Join(err, rerr)
+		}
+	}
+	return err
 }
 
 // Scrub rewrites the database file so that rows deleted earlier (a purged

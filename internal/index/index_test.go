@@ -611,3 +611,19 @@ func TestManyFiles(t *testing.T) {
 		t.Fatalf("children: %d %v", len(kids), err)
 	}
 }
+
+func TestDiscardRemovesTheFiles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "i.sqlite")
+	s, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Discard(); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if _, err := os.Stat(path + suffix); err == nil {
+			t.Errorf("%s survived", path+suffix)
+		}
+	}
+}

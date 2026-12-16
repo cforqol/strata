@@ -37,6 +37,8 @@ PATH is relative to the snapshot root, as strata ls shows it. Needs the configur
 and storage dataset); refused while the repository is mounted or append-only.
   --dry-run             list the affected snapshots and change nothing
   --no-safety-snapshot  run without a storage snapshot to fall back on (strongly discouraged)
+Purged data stays in the server's storage snapshots (the safety snapshot and every strata-auto snapshot) until
+they expire; destroy them on the server to remove it sooner.
 `
 
 // purger is implemented by backends that can rewrite the repository.
@@ -170,10 +172,19 @@ func (a *App) rewriteDeps(ctx context.Context, b Backend, cfg *config.Config) (p
 			if !ok || ib.IndexFS() == nil {
 				return nil
 			}
-			if _, err := ib.IndexFS().Snapshots(ctx); err != nil {
-				return err
+			st := ib.IndexFS().Store()
+			_, err := ib.IndexFS().Snapshots(ctx)
+			if err == nil {
+				err = st.Scrub(ctx)
 			}
-			return ib.IndexFS().Store().Scrub(ctx)
+			if err != nil {
+				// Purged names must not stay searchable: the index is disposable, so delete it.
+				if derr := st.Discard(); derr != nil {
+					return fmt.Errorf("%w; and the index could not be deleted: %w", err, derr)
+				}
+				return fmt.Errorf("%w; the index was deleted", err)
+			}
+			return nil
 		},
 		Progress: func(s policy.PurgeStep) {
 			if !a.json {
@@ -338,6 +349,12 @@ func (a *App) purgeCmd(ctx context.Context, b Backend, args []string) int {
 			_, _ = fmt.Fprintf(a.Out, " Safety snapshot %s is kept for %s.", res.Safety, cfg.Destination.SafetyRetention.Round(time.Hour))
 		}
 		_, _ = fmt.Fprintln(a.Out)
+		if d := cfg.Destination; d.Dataset != "" || d.Host != "" {
+			_, _ = fmt.Fprintln(a.Out, purgeStorageNote)
+		}
 	}
 	return ExitOK
 }
+
+// purgeStorageNote is shown after a purge: storage snapshots still hold the old data.
+const purgeStorageNote = "Note: the purged data is still inside the server's storage snapshots (the safety snapshot and every strata-auto snapshot) until they expire. Destroy those snapshots on the server to remove it sooner."
