@@ -15,4 +15,4 @@ verification:
 limitations:
   - Capacity is measured for local repositories only.
   - The wake relay needs the wakeonlan tool on the relay host.
-  - Scheduling arrives in 0.6.0.
+  - Scheduling shipped in 0.6.0 (FEAT-005); a run warns when a mount holds the repository (FEAT-009).

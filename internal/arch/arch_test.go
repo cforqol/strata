@@ -20,7 +20,7 @@ const modPrefix = "github.com/cforqol/strata/internal/"
 var forbidden = map[string][]string{
 	"core":    {"policy", "frontend", "config", "index"},
 	"adapter": {"core", "policy", "frontend", "config", "index"},
-	"policy":  {"frontend"},
+	"policy":  {"frontend", "index"},
 	"config":  {"core", "adapter", "policy", "frontend", "index"},
 	"index":   {"policy", "frontend", "config"},
 }
@@ -90,5 +90,33 @@ func TestViolationsDetected(t *testing.T) {
 	}
 	if v := violations(map[string]map[string][]string{"frontend": {"core": {"f.go"}}}); len(v) != 0 {
 		t.Fatalf("allowed direction flagged: %v", v)
+	}
+}
+
+// The test fixture package must never be linked into the program.
+func TestProductionCodeDoesNotImportTestFixtures(t *testing.T) {
+	fset := token.NewFileSet()
+	for _, root := range []string{"..", filepath.Join("..", "..", "cmd")} {
+		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+				return err
+			}
+			if strings.HasPrefix(filepath.ToSlash(p), "../borgtest/") {
+				return nil
+			}
+			f, err := parser.ParseFile(fset, p, nil, parser.ImportsOnly)
+			if err != nil {
+				return err
+			}
+			for _, im := range f.Imports {
+				if strings.Contains(im.Path.Value, "internal/borgtest") {
+					t.Errorf("%s imports the test fixtures", p)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }

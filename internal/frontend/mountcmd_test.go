@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -116,23 +117,50 @@ const borgMountInfo = "36 25 0:30 / /mnt/b rw,nosuid - fuse.borgfs borgfs rw,use
 
 func TestActiveMountWarning(t *testing.T) {
 	t.Parallel()
-	e := newJobEnv(t)
-	e.h.app.MountInfo = func() string { return borgMountInfo }
-	if code := e.h.run("run", "--job", "docs"); code != ExitOK && code != ExitPartial {
-		t.Fatalf("run: %d %s", code, e.h.err.String())
+	h := newHarness(map[string]string{})
+	h.app.MountInfo = func() string { return borgMountInfo }
+	h.app.warnActiveMount()
+	if !strings.Contains(h.err.String(), "warning: a borg mount is active at") {
+		t.Fatalf("no warning: %s", h.err.String())
 	}
-	if !strings.Contains(e.h.err.String(), "warning: a borg mount is active at /mnt/b") {
-		t.Fatalf("no warning: %s", e.h.err.String())
+	h.err.Reset()
+	h.app.json = true
+	h.app.warnActiveMount()
+	if h.err.Len() != 0 {
+		t.Fatalf("--json must not print the warning: %s", h.err.String())
 	}
-	e.h.err.Reset()
-	if code := e.h.run("--json", "run", "--job", "docs"); code != ExitOK && code != ExitPartial {
-		t.Fatalf("json run: %d", code)
+	h.app.json = false
+	h.app.MountInfo = func() string { return "36 25 0:30 mnt rw - ext4 disk rw\n" }
+	h.app.warnActiveMount()
+	if h.err.Len() != 0 {
+		t.Fatalf("no mount, no warning: %s", h.err.String())
 	}
-	if strings.Contains(e.h.err.String(), "warning") {
-		t.Fatalf("--json must not print the warning: %s", e.h.err.String())
-	}
-	e.h.app.MountInfo = func() string { return "36 25 0:30 / / rw - ext4 /dev/sda1 rw\n" }
-	if w := e.h.app.activeMountWarning(); w != "" {
-		t.Fatalf("no mount, no warning: %s", w)
+}
+
+func TestOpenRefusesAHostileTemporaryFolder(t *testing.T) {
+	for name, setup := range map[string]func(base, victim string){
+		"symlink":      func(base, victim string) { _ = os.Symlink(victim, base) },
+		"open to all":  func(base, _ string) { _ = os.Mkdir(base, 0o755) },
+		"not a folder": func(base, _ string) { _ = os.WriteFile(base, nil, 0o600) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _ := memHarness(t)
+			h.app.Opener = func(context.Context, string) error { t.Error("must not open"); return nil }
+			tmp, victim := t.TempDir(), t.TempDir()
+			old := filepath.Join(victim, "copy-precious")
+			if err := os.Mkdir(old, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			past := h.app.Now().Add(-72 * time.Hour)
+			_ = os.Chtimes(old, past, past)
+			h.app.TempDir = func() string { return tmp }
+			setup(filepath.Join(tmp, "strata-open-"+strconv.Itoa(os.Getuid())), victim)
+			if code := h.run("open", "docs/keep.txt"); code == ExitOK || !strings.Contains(h.err.String(), "private folder") {
+				t.Fatalf("%d %s", code, h.err.String())
+			}
+			if !exists(old) {
+				t.Fatal("a refused open must delete nothing")
+			}
+		})
 	}
 }

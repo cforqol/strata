@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+id: FAIL-002
+title: CI lint failed (noctx) on exec.Command in lock_test.go
+severity: Low
+status: Resolved
+discovered_at: unknown
+discovered_by: CI/CD
+type: Build
+affected_features:
+  - feature_id: FEAT-001
+    name: Browse and retrieve
+affected_components:
+  - internal/adapter/lock_test.go
+reproduction_steps:
+  - step: "Push a test that calls exec.Command without a context"
+expected_behavior: "Lint passes in CI"
+actual_behavior: "noctx flagged exec.Command"
+error_messages:
+  - "noctx: os/exec.Command must not be called; use os/exec.CommandContext"
+environment:
+  os: Linux
+  version: "0.1.0 branch (ticket 4)"
+  runtime: "Go 1.24"
+root_cause: |
+  golangci-lint was not available locally, so the change was pushed without linting.
+root_cause_category: Configuration
+resolution:
+  summary: "Use exec.CommandContext."
+  changed_files:
+    - file: internal/adapter/lock_test.go
+      change: "exec.CommandContext"
+  pr_or_commit: unknown
+  resolved_at: unknown
+  resolved_by: Agent
+prevention_measures:
+  - measure: "Run golangci-lint before pushing (same cause as FAIL-001)."
+verification_after_fix:
+  - test: "CI green on the next push"
+    result: Pass
+related_failures: [FAIL-001]

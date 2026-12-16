@@ -1,6 +1,9 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # 7. Minimal CLI for 0.1.0: settings, commands, exit codes
 
 Status: accepted
+
+Note: this is the 0.1.0 baseline. Later ADRs extend it: selectors (0008), configuration (0009, 0010), output (0011), jobs and the full command set (0014 and after), mount (0020).
 
 - Until the strict config loader exists (0.2.0, ticket 15) the repository comes from `--repo` or
   `STRATA_REPO` and the passphrase file from `--passphrase-file` or `STRATA_PASSPHRASE_FILE`.

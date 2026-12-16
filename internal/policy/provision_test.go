@@ -29,6 +29,7 @@ type fakeServer struct {
 	noSnap    bool
 	noNewSnap bool
 	symlink   string
+	foreign   string // an existing account strata did not create
 }
 
 func newServer() *fakeServer {
@@ -69,7 +70,11 @@ func (f *fakeServer) run(_ context.Context, argv []string, stdin []byte) ([]byte
 		return []byte(mp + "\n"), nil
 	case "getent passwd":
 		if h, ok := f.users[cmd[2]]; ok {
-			return []byte(cmd[2] + ":x:1001:1001::" + h + ":/bin/sh\n"), nil
+			gecos := "strata-backup-account"
+			if cmd[2] == f.foreign {
+				gecos = "Alice"
+			}
+			return []byte(cmd[2] + ":x:1001:1001:" + gecos + ":" + h + ":/bin/sh\n"), nil
 		}
 		return nil, errors.New("exit 2")
 	case "useradd --create-home":
@@ -373,5 +378,22 @@ esac
 	}
 	if strings.Count(text, "@strata-auto-2") != 1 {
 		t.Errorf("a fresh snapshot must have been taken:\n%s", text)
+	}
+}
+
+func TestProvisionRefusesAForeignExistingAccount(t *testing.T) {
+	srv := newServer()
+	srv.users["strata-laptop"] = "/home/strata-laptop"
+	srv.foreign = "strata-laptop"
+	if _, err := Provision(context.Background(), srv.run, goodSpec(), nil); err == nil || !strings.Contains(err.Error(), "not created by strata") {
+		t.Fatalf("want a refusal, got %v", err)
+	}
+	if len(srv.files) != 0 {
+		t.Fatalf("nothing may be written: %v", srv.files)
+	}
+	for _, line := range []string{"root:x:0:0:strata-backup-account:/root:/bin/sh", "a:x:5:5:x:/h:/bin/sh"} {
+		if strataAccount(line) {
+			t.Errorf("%q must not count as a strata account", line)
+		}
 	}
 }

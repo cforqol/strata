@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # strata 0.7.0
 
 Changing what is protected, and rewriting history safely.

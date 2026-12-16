@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cforqol/strata/internal/adapter"
 )
 
 var forgetReq = ForgetRequest{Snapshot: "a", Confirm: "a", Grace: 24 * time.Hour}
@@ -82,5 +84,42 @@ func TestForgetWithoutSafetyNetWhenAllowed(t *testing.T) {
 	r.failAt = "delete:a"
 	if _, err := Forget(context.Background(), d, req); err == nil || !strings.Contains(err.Error(), "no safety snapshot") {
 		t.Errorf("%v", err)
+	}
+}
+
+// A borg lock timeout changed nothing, so it must not roll the dataset back
+// (which would also destroy newer storage snapshots).
+func TestForgetLockFailureDoesNotRollBack(t *testing.T) {
+	d, r, s := newPurge()
+	r.delErr = &adapter.Error{Kind: adapter.KindLock, Op: "delete"}
+	res, err := Forget(context.Background(), d, forgetReq)
+	if err == nil || res.RolledBack {
+		t.Fatalf("%v %+v", err, res)
+	}
+	for _, c := range s.calls {
+		if strings.HasPrefix(c, "rollback") {
+			t.Fatalf("rolled back after a lock timeout: %v", s.calls)
+		}
+	}
+}
+
+// A mount that appears while waiting for the run lock is still caught.
+func TestPurgeAndForgetRecheckMountAfterLock(t *testing.T) {
+	for name, run := range map[string]func(PurgeDeps) error{
+		"forget": func(d PurgeDeps) error { _, err := Forget(context.Background(), d, forgetReq); return err },
+		"purge":  func(d PurgeDeps) error { _, err := Purge(context.Background(), d, okReq); return err },
+	} {
+		d, r, _ := newPurge()
+		mounted := false
+		d.Mounted = func() string {
+			if mounted {
+				return "borg mount"
+			}
+			return ""
+		}
+		d.Lock = func() (func(), bool, error) { mounted = true; return func() {}, true, nil }
+		if err := run(d); !errors.Is(err, ErrMounted) || len(r.calls) != 0 {
+			t.Errorf("%s: %v %v", name, err, r.calls)
+		}
 	}
 }

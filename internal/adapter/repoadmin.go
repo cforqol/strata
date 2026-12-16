@@ -38,8 +38,9 @@ func (c *Client) InitRepo(ctx context.Context, mode string) error {
 }
 
 // ExportKey writes the repository key to a new file (plan 12: offline key
-// export). Borg would silently overwrite an existing file, so the adapter
-// refuses it; the file is created by borg with owner-only permissions.
+// export). Borg prints the key to standard output and strata creates the
+// file itself, exclusively and with owner-only permissions, so an existing
+// file or a symlink planted in the meantime is never followed or replaced.
 func (c *Client) ExportKey(ctx context.Context, dest string) error {
 	if dest == "" || strings.ContainsRune(dest, 0) {
 		return errors.New("adapter: invalid key export path")
@@ -47,6 +48,29 @@ func (c *Client) ExportKey(ctx context.Context, dest string) error {
 	if _, err := os.Lstat(dest); err == nil {
 		return fmt.Errorf("adapter: %s already exists; choose a new file name", dest)
 	}
-	s := spec{op: "key-export", sub: "key export", pos: []string{c.cfg.Repo, dest}}
-	return c.run(ctx, s, drain)
+	var key []byte
+	s := spec{op: "key-export", sub: "key export", pos: []string{c.cfg.Repo, "-"}}
+	err := c.run(ctx, s, func(r io.Reader) (err error) {
+		key, err = io.ReadAll(io.LimitReader(r, maxKeyExport))
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- the user's chosen file
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("adapter: %s already exists; choose a new file name", dest)
+		}
+		return err
+	}
+	if _, err := f.Write(key); err != nil {
+		_ = f.Close()
+		_ = os.Remove(dest)
+		return err
+	}
+	return f.Close()
 }
+
+// maxKeyExport bounds what is read from borg: a key export is a few hundred bytes.
+const maxKeyExport = 1 << 20

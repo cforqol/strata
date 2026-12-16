@@ -278,6 +278,9 @@ func Provision(ctx context.Context, run RemoteRunner, s ProvisionSpec, progress 
 	// Account.
 	var home string
 	if out, err := p.remote(ctx, "", "getent", "passwd", acct); err == nil && out != "" {
+		if !strataAccount(out) {
+			return p.fail("account", fmt.Errorf("%s already exists and was not created by strata (or is uid 0); refusing to replace its authorized_keys: choose another --account", acct))
+		}
 		home = passwdHome(out)
 		p.step("account", "skipped", acct+" already exists")
 	} else {
@@ -349,6 +352,13 @@ func Provision(ctx context.Context, run RemoteRunner, s ProvisionSpec, progress 
 	p.step("snapshot timer", "ok", fmt.Sprintf("%s.timer, keeps strata-auto snapshots for %s", s.timer(), s.StorageRetention))
 
 	return p.verify(ctx, home, keyFile)
+}
+
+// strataAccount reports whether a passwd line belongs to an account strata
+// created (marker in the comment field) and is not uid 0.
+func strataAccount(line string) bool {
+	f := strings.Split(strings.TrimSpace(line), ":")
+	return len(f) >= 6 && f[2] != "0" && f[4] == "strata-backup-account"
 }
 
 func passwdHome(line string) string {

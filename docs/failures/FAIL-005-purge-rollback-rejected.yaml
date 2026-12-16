@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+id: FAIL-005
+title: Borg rejects a repository after a purge rollback
+severity: High
+status: Resolved
+discovered_at: 2026-12-15 23:42
+discovered_by: Agent
+type: Logic
+affected_features:
+  - feature_id: FEAT-007
+    name: Forget one snapshot, purge a path from history, append-only choice
+affected_components:
+  - internal/policy/purge.go
+  - internal/adapter/recreate.go
+  - internal/policy/storage.go
+reproduction_steps:
+  - step: "Purge a path (storage snapshot taken, history rewritten), then roll back to the storage snapshot"
+  - step: "Run any borg command on the rolled-back repository from the same client"
+expected_behavior: "The rolled-back repository is usable again"
+actual_behavior: "Borg refuses to use the rolled-back repository"
+error_messages:
+  - "cache is newer than repository"
+environment:
+  os: Linux
+  version: "0.7.0 branch"
+  runtime: "Go 1.24, borg 1.2+"
+root_cause: |
+  The borg client cache and the manifest-time record in the security directory remember a repository
+  state newer than the rolled-back one, so borg treats the repository as tampered with or replaced.
+root_cause_category: Integration
+resolution:
+  summary: "Purge rollback also drops the borg client cache and the repository's manifest-time record (DECISIONS.log 2026-12-15T23:42Z, ADR 0018). Other machines using the repository are not reset and must delete those two items themselves."
+  changed_files:
+    - file: internal/adapter/recreate.go
+      change: "DropLocalCache removes the chunk cache and the manifest-time record"
+    - file: internal/policy/purge.go
+      change: "rollback calls DropLocalCache"
+  pr_or_commit: unknown
+  resolved_at: 2026-12-15 23:42
+  resolved_by: Agent
+prevention_measures:
+  - measure: "Failure and interrupt tests prove the repository verifies and can be purged again after a rollback (FEAT-007)."
+  - measure: "ADR 0018 and the disaster-recovery runbook describe the manual steps for other machines and for a SIGKILL or power cut."
+verification_after_fix:
+  - test: "Real borg end to end: a failing step and an interrupt both restore the full history; the repository verifies and can be purged again"
+    result: Pass
+related_failures: []

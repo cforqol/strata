@@ -40,7 +40,7 @@ Machine-readable output: add `--json` ([format](json-output.md)).
 - `strata forget SNAPSHOT` deletes one snapshot after you restate its name.
 - `strata purge PATH` removes a path from every snapshot (a leaked secret, say). It takes a storage
   snapshot first, rewrites, compacts, proves the path is gone and rolls back on failure. Use
-  `--dry-run` to preview. Both refuse while anything is mounted or a run is active.
+  `--dry-run` to preview. Both refuse while anything is mounted or a run is active. On a server with storage snapshots, the purged data stays inside them (the safety snapshot and every `strata-auto` snapshot) until they expire; destroy those on the server to remove it sooner.
 
 ## Files strata keeps
 

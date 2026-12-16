@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # 14. The policy layer: jobs, run sequence, availability, state
 
 Status: accepted
@@ -54,7 +55,7 @@ adapter never import. Decisions:
 - **Adapter additions.** `Prune`, `Compact`, `CheckRepository`, `DeleteArchive` and create options
   for compression, excludes and exclusion markers; archive globs are escaped so a job name can never
   widen a retention match.
-- **Limits recorded.** Scheduling is 0.6.0; `strata run` with no PATH runs jobs, with PATH it
+- **Limits recorded.** Scheduling shipped in 0.6.0 (ADR 0016); `strata run` with no PATH runs jobs, with PATH it
   stays the ad hoc backup of 0.1.0. A background run that dies leaves its partial snapshot until the
   next attempt of that job, which discards it only after an unreachable retry; a general
   "partial snapshot sweep" at the start of every run is a deliberate non-goal (borg checkpoints are

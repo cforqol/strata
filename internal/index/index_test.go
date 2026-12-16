@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -271,9 +272,9 @@ func TestFingerprintMismatchRebuilds(t *testing.T) {
 	}
 }
 
-func TestCorruptFileIsDiscarded(t *testing.T) {
+func TestCorruptSQLiteFileIsDiscarded(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "i.sqlite")
-	if err := os.WriteFile(path, []byte("not a database at all, just bytes, long enough to look like a page"), 0o600); err != nil {
+	if err := os.WriteFile(path, append([]byte(sqliteMagic), []byte("then garbage, not a valid page at all")...), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	s, err := Open(path, nil)
@@ -281,6 +282,55 @@ func TestCorruptFileIsDiscarded(t *testing.T) {
 		t.Fatalf("a corrupt index is disposable: %v", err)
 	}
 	_ = s.Close()
+}
+
+// A file that is not an index (a typo in the configured path) is never deleted.
+func TestForeignFileIsNeverDeleted(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "notes.txt")
+	body := []byte("my precious notes, not a database, long enough to look like a page")
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := Open(path, nil); err == nil {
+		_ = s.Close()
+		t.Fatal("a foreign file must be refused")
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != string(body) {
+		t.Fatalf("foreign file changed: %q %v", got, err)
+	}
+}
+
+func TestIndexFilesAreOwnerOnly(t *testing.T) {
+	old := syscall.Umask(0o022)
+	defer syscall.Umask(old)
+	path := filepath.Join(t.TempDir(), "d", "i.sqlite")
+	s, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if st, err := os.Stat(path + suffix); err == nil && st.Mode().Perm()&0o077 != 0 {
+			t.Errorf("%s has mode %v", path+suffix, st.Mode().Perm())
+		}
+	}
+}
+
+func TestDSNEscapesThePath(t *testing.T) {
+	s := &Store{path: "/tmp/a?b#c%d/i.sqlite"}
+	d := s.dsn(false)
+	if strings.Contains(strings.SplitN(d, "?_pragma", 2)[0], "?") || strings.Contains(strings.SplitN(d, "?_pragma", 2)[0], "#") {
+		t.Fatalf("path not escaped: %s", d)
+	}
+	path := filepath.Join(t.TempDir(), "a?b#c%d.sqlite")
+	st, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("the database must be at the exact path: %v", err)
+	}
 }
 
 func TestSyncRemovesVanishedAndInvalidatesRewritten(t *testing.T) {
@@ -559,5 +609,21 @@ func TestManyFiles(t *testing.T) {
 	kids, err := s.Children(ctx, "job-a", "dc")
 	if err != nil || len(kids) != 300 {
 		t.Fatalf("children: %d %v", len(kids), err)
+	}
+}
+
+func TestDiscardRemovesTheFiles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "i.sqlite")
+	s, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Discard(); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if _, err := os.Stat(path + suffix); err == nil {
+			t.Errorf("%s survived", path+suffix)
+		}
 	}
 }

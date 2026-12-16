@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # 15. The interactive shell
 
 Status: accepted
@@ -45,5 +46,5 @@ retrieval. Decisions:
   command.
 - **Known limits.** A lone Esc key waits for the next key (no timeout disambiguation); wide-character
   width uses a built-in table rather than a full Unicode database.
-- **Not included.** Mounting is the third tier (a later milestone); file contents are not searched
+- **Not included.** Mounting is the third tier and shipped in 1.0.0 as a separate command (ADR 0020); file contents are not searched
   (plan 7.3); the shell has no job control, aliases or startup files.

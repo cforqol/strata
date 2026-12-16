@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # strata 0.2.0
 
 The usable file manager: browse any Borg repository, find where a file lives, and get it back.

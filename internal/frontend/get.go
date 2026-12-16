@@ -7,9 +7,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/cforqol/strata/internal/core"
@@ -39,7 +41,10 @@ func (a *App) restoreInto(ctx context.Context, b Backend, sn core.Snapshot, node
 	if !exists(got) {
 		return false, fmt.Errorf("borg restored nothing for /%s; the snapshot may not contain it", node.Path)
 	}
-	if err := os.Rename(got, final); err != nil {
+	if err := renameNoReplace(got, final); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return false, fmt.Errorf("%s already exists; strata never overwrites, choose another destination", final)
+		}
 		return false, err
 	}
 	return warnings, nil
@@ -119,7 +124,7 @@ func (a *App) openCmd(ctx context.Context, b Backend, args []string) int {
 		return ExitConfig
 	}
 	base := filepath.Join(a.TempDir(), fmt.Sprintf("strata-open-%d", os.Getuid()))
-	if err := os.MkdirAll(base, 0o700); err != nil {
+	if err := ensurePrivateDir(base); err != nil {
 		a.fail(err)
 		return ExitRepo
 	}
@@ -142,6 +147,27 @@ func (a *App) openCmd(ctx context.Context, b Backend, args []string) int {
 	return ExitOK
 }
 
+// ensurePrivateDir creates dir (mode 0700) or accepts an existing one only if
+// it is a real directory, not a symlink, owned by this user and closed to
+// everyone else: the folder lives in a shared temporary area, so anyone may
+// have created that name first.
+func ensurePrivateDir(dir string) error {
+	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+		return err
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || !ownedByMe(info) || info.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("%s is not a private folder of yours (a symlink, someone else's, or open to others); remove it or set TMPDIR to a private place", sanitizeName(dir))
+	}
+	return nil
+}
+
 func (a *App) pruneOpenCopies(base string) {
 	entries, err := os.ReadDir(base)
 	if err != nil {
@@ -149,6 +175,9 @@ func (a *App) pruneOpenCopies(base string) {
 	}
 	cutoff := a.Now().Add(-openRetention)
 	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), "copy-") {
+			continue // only what strata made
+		}
 		if info, err := e.Info(); err == nil && info.ModTime().Before(cutoff) {
 			_ = os.RemoveAll(filepath.Join(base, e.Name()))
 		}

@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+id: FAIL-004
+title: govulncheck v1.1.4 panics on the current Go toolchain
+severity: Medium
+status: Resolved
+discovered_at: unknown
+discovered_by: CI/CD
+type: Build
+affected_features: []
+affected_components:
+  - .github/workflows/ci.yml
+reproduction_steps:
+  - step: "Run govulncheck v1.1.4 with the current Go release in the vuln CI job"
+expected_behavior: "govulncheck scans the module and reports findings"
+actual_behavior: "govulncheck panicked, so the vuln job failed"
+error_messages:
+  - "<panic output not preserved>"
+environment:
+  os: Linux
+  version: "1.0.0 branch"
+  runtime: "current Go release with govulncheck v1.1.4"
+root_cause: |
+  govulncheck v1.1.4 does not support the newest Go toolchain; the release that supports it is v1.11.0.
+root_cause_category: Dependency
+resolution:
+  summary: "Pin govulncheck to v1.11.0."
+  changed_files:
+    - file: .github/workflows/ci.yml
+      change: "go install golang.org/x/vuln/cmd/govulncheck@v1.11.0"
+  pr_or_commit: "605cc05"
+  resolved_at: 2026-12-16 04:04
+  resolved_by: Agent
+prevention_measures:
+  - measure: "Tool versions are pinned and Dependabot-reviewed (ADR 0021); revisit the govulncheck pin whenever the scan Go version changes."
+verification_after_fix:
+  - test: "vuln job green with v1.11.0 (per commit message; run id not recorded)"
+    result: Pass
+related_failures: []

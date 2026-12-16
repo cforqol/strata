@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # 11. File-manager commands, output conventions and teaching errors
 
 Status: accepted
@@ -23,7 +24,7 @@ Status: accepted
   the destination and renames it into place. It never overwrites an existing path (no force flag)
   and leaves nothing behind on failure. `open` restores into a per-user temporary directory, hands
   the path to `xdg-open` as a single argument, and prunes copies older than 24 hours.
-- **Hardlinks (ticket 46).** Borg stores content only with the first link; further links appear as
+- **Hardlinks (ticket 46, fixed in 0.2.0).** Borg stores content only with the first link; further links appear as
   regular files of size 0 with a `source`. The adapter records `HardlinkOf`; `Open` follows it
   (extracting a further link alone silently yields nothing). `get` works because borg handles
   link partners. Listed sizes of further links stay 0 and are marked `=>`.

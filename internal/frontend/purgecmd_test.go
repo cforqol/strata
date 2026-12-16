@@ -193,6 +193,9 @@ func TestIntegrationPurgeEndToEnd(t *testing.T) {
 	if code := h.run("purge", "--confirm", e.secret, e.secret); code != ExitOK {
 		t.Fatalf("purge: %d\n%s\n%s", code, h.out.String(), h.err.String())
 	}
+	if !strings.Contains(h.out.String(), "still inside the server's storage snapshots") {
+		t.Errorf("the purge must say storage snapshots keep the data: %s", h.out.String())
+	}
 	if got := e.present(t, e.secret); len(got) != 0 {
 		t.Fatalf("secret survives in %v", got)
 	}

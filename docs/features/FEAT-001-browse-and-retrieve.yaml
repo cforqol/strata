@@ -15,5 +15,5 @@ verification:
   - Encrypted repository with passphrase file; wrong and missing passphrase give KindAuth.
   - 16 MiB file streams with matching SHA-256; early close releases the lock.
 limitations:
-  - Hardlink entries (borg type h) cannot be opened (ticket 46).
-  - Snapshot selectors, teaching errors, machine-readable output arrive in 0.2.0.
+  - Hardlink entries (borg type h) are opened through their first link (fixed in 0.2.0, ticket 46); listed sizes of further links stay 0.
+  - Snapshot selectors, teaching errors and machine-readable output shipped in 0.2.0; mount shipped in 1.0.0 (FEAT-009).

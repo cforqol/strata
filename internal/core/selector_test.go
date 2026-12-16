@@ -148,7 +148,7 @@ func TestCalendarUnits(t *testing.T) {
 	for sel, want := range map[Selector]time.Time{
 		{Kind: SelRelative, N: 30, Unit: "m"}: now.Add(-30 * time.Minute),
 		{Kind: SelRelative, N: 1, Unit: "w"}:  now.AddDate(0, 0, -7),
-		{Kind: SelRelative, N: 1, Unit: "mo"}: now.AddDate(0, -1, 0),
+		{Kind: SelRelative, N: 1, Unit: "mo"}: time.Date(2024, 2, 29, 12, 0, 0, 0, time.UTC), // clamped, not 2 March
 		{Kind: SelRelative, N: 1, Unit: "y"}:  now.AddDate(-1, 0, 0),
 	} {
 		if got := sel.cutoff(Env{Now: now}); !got.Equal(want) {

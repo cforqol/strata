@@ -1,17 +1,40 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 id: FAIL-001
-status: resolved
-ticket: 3
-what: CI lint job failed on the first adapter push (errorlint x2, staticcheck QF1001); tests passed.
-cause: Local environment has no golangci-lint, so lint was only checked in CI.
-fix: Use errors.Is for sentinel comparisons; apply De Morgan to a condition (commit "chore(lint): satisfy errorlint and staticcheck in adapter").
-verification: CI run 49576245186 green on branch 0.1.0.
-prevention: Prefer errors.Is for all error comparisons; always push and watch CI for lint.
----
-id: FAIL-002
-status: resolved
-ticket: 4
-what: CI lint failed (noctx) on exec.Command in lock_test.go.
-cause: golangci-lint is not available locally; pushed without linting.
-fix: Use exec.CommandContext.
-verification: CI green on next push.
+title: CI lint failed on the first adapter push (errorlint, staticcheck)
+severity: Low
+status: Resolved
+discovered_at: unknown
+discovered_by: CI/CD
+type: Build
+affected_features:
+  - feature_id: FEAT-001
+    name: Browse and retrieve
+affected_components:
+  - internal/adapter
+reproduction_steps:
+  - step: "Push the adapter without running golangci-lint locally"
+expected_behavior: "Lint passes in CI"
+actual_behavior: "errorlint reported two findings and staticcheck QF1001 one; tests passed"
+error_messages:
+  - "errorlint (x2), staticcheck QF1001"
+environment:
+  os: Linux
+  version: "0.1.0 branch"
+  runtime: "Go 1.24"
+root_cause: |
+  The local environment had no golangci-lint, so lint was only checked in CI.
+root_cause_category: Configuration
+resolution:
+  summary: "Use errors.Is for sentinel comparisons; apply De Morgan to a condition."
+  changed_files:
+    - file: internal/adapter
+      change: "errors.Is instead of ==; simplified boolean condition"
+  pr_or_commit: "chore(lint): satisfy errorlint and staticcheck in adapter (ticket 3)"
+  resolved_at: unknown
+  resolved_by: Agent
+prevention_measures:
+  - measure: "Prefer errors.Is for all error comparisons; always push and watch CI for lint."
+verification_after_fix:
+  - test: "CI run 49576245186 green on branch 0.1.0"
+    result: Pass
+related_failures: [FAIL-002]

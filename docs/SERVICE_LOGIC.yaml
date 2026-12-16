@@ -4,13 +4,13 @@ summary: File manager over Borg backups (browse and retrieve any version of any 
 layers:
   adapter: Runs borg via argv (no shell), parses JSON output, validates records, normalizes errors, manages locks.
   core: Virtual filesystem (snapshots, nodes, versions, changes, streams). Direct implementation queries borg each time.
-  policy: Jobs, run sequence, retention, availability and wake, state, recovery (scheduling in 0.6.0; core never imports it).
-  frontend: CLI (list, cat, run, ls, get, open, init, find, history, drill, index, run jobs, status, shell).
+  policy: Jobs, run sequence, retention, availability and wake, state, recovery, verification tiers, notifications, scheduling units, add/rm overlay, forget, purge, provisioning (core never imports it).
+  frontend: CLI (list, cat, run, ls, get, open, init, find, history, drill, index, status, shell, add, rm, provision, schedule, diagnose, verify, mount, unmount, forget, purge).
 rules:
   - id: LOGIC-001
     rule: Core and adapter never import policy or frontend; enforced by internal/arch.
   - id: LOGIC-002
-    rule: Borg is invoked with explicit argv; positional args follow "--"; archive paths use pp: prefixes.
+    rule: 'Borg is invoked with explicit argv; positional args follow "--"; archive paths use pp: prefixes.'
   - id: LOGIC-003
     rule: Passphrases come from a 0600 file or command and reach borg over fd 3; never env or argv.
   - id: LOGIC-004
@@ -41,6 +41,10 @@ rules:
     rule: The terminal is in raw mode only while a line is edited and is always restored.
   - id: LOGIC-017
     rule: Scheduled runs are persistent systemd timers at idle priority with a positive random delay and a battery condition; changing the schedule never rewrites the configuration.
+  - id: LOGIC-018
+    rule: Success is silent; unreachable alerts at most once per 6 hours and verification failure once per day, while the journal records every occurrence; webhook addresses are never printed.
+  - id: LOGIC-019
+    rule: A verification tier that fails counts as run and is notified on the daily throttle; it does not stop the other tiers.
   - id: LOGIC-020
     rule: add and rm edit only the tool-owned overlay, atomically with a previous-version backup under an exclusive lock; an invalid overlay is never replaced, and the user's configuration file is never written after init.
   - id: LOGIC-021
@@ -51,7 +55,5 @@ rules:
     rule: Purge removes the path from every snapshot that held it, proves it is gone before finishing, and scrubs it from the index; safety snapshots are kept for the configured grace period, derived from their names.
   - id: LOGIC-024
     rule: Provisioning refuses invalid or unsafe input and a storage retention not strictly longer than the engine retention before any remote command; the installed key may only run the repository service inside the client's directory; the run ends with a verification of every step.
-  - id: LOGIC-018
-    rule: Success is silent; unreachable alerts at most once per 6 hours and verification failure once per day, while the journal records every occurrence; webhook addresses are never printed.
-  - id: LOGIC-019
-    rule: A verification tier that fails counts as run and is notified on the daily throttle; it does not stop the other tiers.
+  - id: LOGIC-025
+    rule: mount is read-only (borg mount) into an existing empty folder; purge and forget refuse while anything is mounted, and a run warns first because the mount holds the repository lock and the run may wait or fail on it (ADR 0020).

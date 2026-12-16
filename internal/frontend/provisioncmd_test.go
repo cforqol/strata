@@ -59,7 +59,7 @@ func (f *provFake) run(_ context.Context, argv []string, stdin []byte) ([]byte, 
 		return []byte("/tank/b/laptop\n"), nil
 	case c[0] == "getent":
 		if u := f.files["user"]; u != "" && u == c[2] {
-			return []byte(u + ":x:1:1::/home/" + u + ":/bin/sh\n"), nil
+			return []byte(u + ":x:1:1:strata-backup-account:/home/" + u + ":/bin/sh\n"), nil
 		}
 		return nil, errors.New("exit 2")
 	case c[0] == "useradd":

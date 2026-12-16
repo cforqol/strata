@@ -122,7 +122,10 @@ func ParseSelector(s string, loc *time.Location) (Selector, error) {
 		return Selector{Kind: SelInstant, At: t}, nil
 	case relativeRe.MatchString(body):
 		m := relativeRe.FindStringSubmatch(body)
-		n, _ := strconv.Atoi(m[1])
+		n, err := strconv.Atoi(m[1])
+		if err != nil || n > maxRelative {
+			return bad("that is too far back; use a smaller number")
+		}
 		return Selector{Kind: SelRelative, N: n, Unit: m[2]}, nil
 	case strings.HasPrefix(body, "~"):
 		return bad("relative form is @~<number><m|h|d|w|mo|y>, for example @~3d")
@@ -143,6 +146,21 @@ type Env struct {
 	Scope func(Snapshot) bool
 }
 
+// maxRelative bounds @~N so the arithmetic below cannot overflow.
+const maxRelative = 1_000_000
+
+// addMonths moves t by n months and clamps the day to the end of the target
+// month (31 March minus one month is 28 or 29 February, not 3 March).
+func addMonths(t time.Time, n int) time.Time {
+	y, m, d := t.Date()
+	first := time.Date(y, m+time.Month(n), 1, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), t.Location())
+	last := time.Date(first.Year(), first.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
+	if d > last {
+		d = last
+	}
+	return time.Date(first.Year(), first.Month(), d, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), t.Location())
+}
+
 // cutoff returns the inclusive upper time bound of a time-based selector.
 func (s Selector) cutoff(env Env) time.Time {
 	switch s.Kind {
@@ -151,7 +169,7 @@ func (s Selector) cutoff(env Env) time.Time {
 		if loc == nil {
 			loc = time.UTC
 		}
-		d := s.At.In(loc)
+		d := s.At // already in the zone it was parsed in: its calendar day is the one meant
 		return time.Date(d.Year(), d.Month(), d.Day()+1, 0, 0, 0, 0, loc).Add(-time.Nanosecond)
 	case SelInstant:
 		return s.At
@@ -167,9 +185,9 @@ func (s Selector) cutoff(env Env) time.Time {
 		case "w":
 			return now.AddDate(0, 0, -7*s.N)
 		case "mo":
-			return now.AddDate(0, -s.N, 0)
+			return addMonths(now, -s.N)
 		default: // "y"
-			return now.AddDate(-s.N, 0, 0)
+			return addMonths(now, -12*s.N)
 		}
 	}
 	return time.Time{}

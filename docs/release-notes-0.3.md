@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # strata 0.3.0
 
 Search and history across every snapshot, instantly, plus a restore drill.

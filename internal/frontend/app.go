@@ -444,7 +444,7 @@ func classify(err error) (int, string) {
 		return ExitConfig, ""
 	case errors.Is(err, core.ErrBadSelector):
 		return ExitConfig, "selectors: @latest, @2024-11-20, @2024-11-20T15:04, @~3d (m h d w mo y) or a snapshot name"
-	case errors.Is(err, adapter.KindUnreachable):
+	case errors.Is(err, adapter.KindUnreachable), errors.Is(err, adapter.KindTimeout), errors.Is(err, context.DeadlineExceeded):
 		return ExitUnreachable, "the destination could not be reached; check the network and that the server is awake"
 	case errors.Is(err, adapter.KindNotInstalled), errors.Is(err, adapter.KindUnsupported):
 		return ExitConfig, "strata needs borgbackup 1.2 or newer 1.x on PATH"

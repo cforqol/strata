@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+id: FEAT-009
+name: Mount and unmount snapshots
+status: implemented
+version: 1.0.0
+tickets: [41]
+description: Exposes one snapshot, or every snapshot (one folder each), as a read-only filesystem through borg's FUSE mount, for bulk work with ordinary tools; unmount removes it.
+commands:
+  - strata mount [-s SEL | --all] MOUNTPOINT
+  - strata unmount MOUNTPOINT   # alias: umount
+verification:
+  - Adapter argv tests for mount and umount (arguments after "--"), and rejection of option-looking, empty and NUL mount points and of snapshot names containing a slash or NUL.
+  - Real borg mount and unmount of a snapshot, skipped when FUSE is unavailable.
+  - Frontend tests for the empty-folder requirement, -s together with --all being refused, the human message and the JSON documents (docs/json-output.md).
+  - A run warns before starting when a borg mount is active; purge and forget refuse while anything is mounted and re-check after taking the run lock (1.0.1).
+limitations:
+  - Linux only; needs FUSE support in borg.
+  - Read-only by borg's default mount behavior; strata passes no write option.
+  - MOUNTPOINT must be an existing empty folder.
+  - A mount holds the repository, so a run may wait or fail on the repository lock; unmount when done.
+related_failures: []
