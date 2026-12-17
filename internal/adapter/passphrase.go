@@ -42,7 +42,7 @@ func (p Passphrase) read(ctx context.Context) ([]byte, error) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, p.Command[0], p.Command[1:]...) // #nosec G204 -- argv only, user-configured
 		var out, errb bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &limitedBuffer{b: &out, max: maxPassphrase + 2}, &errb
+		cmd.Stdout, cmd.Stderr = &limitedBuffer{b: &out, max: maxPassphrase + 2}, &limitedBuffer{b: &errb, max: 4096}
 		if err := cmd.Run(); err != nil {
 			return nil, fmt.Errorf("passphrase command %q failed: %w", p.Command[0], err)
 		}

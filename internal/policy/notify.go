@@ -235,8 +235,14 @@ func DesktopSender(run func(ctx context.Context, argv []string) error) func(cont
 		if n.Event == EventVerifyFailure {
 			urgency = "critical"
 		}
-		return run(ctx, []string{"notify-send", "--app-name=strata", "--urgency=" + urgency, "--", n.Title, n.Body})
+		return run(ctx, []string{"notify-send", "--app-name=strata", "--urgency=" + urgency, "--", pangoEscape(n.Title), pangoEscape(n.Body)})
 	}
+}
+
+// pangoEscape stops notification servers that render markup from interpreting
+// file names inside the text.
+func pangoEscape(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
 }
 
 // JournalWriter returns the journal channel: one structured line per message

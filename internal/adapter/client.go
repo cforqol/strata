@@ -225,6 +225,14 @@ func (c *Client) begin(ctx context.Context, s spec, timeout time.Duration) (*job
 	proc, err := c.cfg.Exec.Start(pctx, Cmd{Argv: argv, Env: env, ExtraFiles: extra, Dir: s.dir})
 	if err != nil {
 		cancel()
+		if cerr := opCtx.Err(); cerr != nil {
+			// The deadline or the caller's cancel fired before the process started.
+			kind := KindCanceled
+			if errors.Is(cerr, context.DeadlineExceeded) {
+				kind = KindTimeout
+			}
+			return fail(&Error{Kind: kind, Op: s.op, ExitCode: -1, Err: cerr})
+		}
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
 			return fail(&Error{Kind: KindNotInstalled, Op: s.op, ExitCode: -1, Msg: "borg binary not found: install borgbackup", Err: err})
 		}
