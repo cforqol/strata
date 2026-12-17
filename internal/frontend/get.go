@@ -179,7 +179,7 @@ func (a *App) pruneOpenCopies(base string) {
 			continue // only what strata made
 		}
 		if info, err := e.Info(); err == nil && info.ModTime().Before(cutoff) {
-			_ = os.RemoveAll(filepath.Join(base, e.Name()))
+			removeTree(filepath.Join(base, e.Name()))
 		}
 	}
 }
@@ -196,4 +196,16 @@ func xdgOpen(ctx context.Context, path string) error {
 	}
 	go func() { _ = cmd.Wait() }()
 	return nil
+}
+
+// removeTree deletes a restored copy even when the snapshot held read-only
+// folders, which RemoveAll alone cannot empty.
+func removeTree(root string) {
+	_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			_ = os.Chmod(p, 0o700)
+		}
+		return nil
+	})
+	_ = os.RemoveAll(root)
 }

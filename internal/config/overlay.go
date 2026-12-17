@@ -35,7 +35,10 @@ func mergeOverlay(cfg *Config, src []byte, file string, env Env) error {
 			}
 		}
 		if job == nil {
-			return v.fail("job", i, "name", "overlay refers to job %q, which the main configuration does not define", *oj.Name)
+			// The job was removed from the main file: skip its entries instead
+			// of failing every backup, and report it.
+			cfg.OverlayOrphans = append(cfg.OverlayOrphans, *oj.Name)
+			continue
 		}
 		for _, p := range oj.Include {
 			e, err := ExpandHome(p, env.Home)

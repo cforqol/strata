@@ -185,6 +185,9 @@ func (a *App) runJobs(ctx context.Context, b Backend, names string) int {
 		}
 	}
 	a.warnActiveMount()
+	for _, n := range cfg.OverlayOrphans {
+		_, _ = fmt.Fprintf(a.Err, "strata: warning: the overlay has entries for job %s, which the configuration no longer defines; they are ignored\n", sanitizeName(n))
+	}
 	rep, err := r.Run(ctx, jobs)
 	if err != nil {
 		return a.failCode(err)
