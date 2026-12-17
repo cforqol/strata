@@ -118,6 +118,10 @@ func Open(path string, log *slog.Logger) (*Store, error) {
 		return nil, fmt.Errorf("index: %w", err)
 	}
 	if err != nil || !ok {
+		if s.foreignTables() {
+			_ = s.Close()
+			return nil, fmt.Errorf("index: %s is a database that is not a strata index; refusing to modify it (check [index] path)", path)
+		}
 		s.log.Info("index unusable or outdated; rebuilding", "err", err)
 		if err := s.reset(context.Background(), "", true); err != nil {
 			_ = s.Close()
@@ -165,9 +169,35 @@ func precreate(path string) error {
 	return f.Close()
 }
 
+// foreignTables reports whether the database holds tables that are not ours:
+// any table when strata's meta table is missing, or any table of another name.
+// Such a file is someone else's data and must never be dropped or extended.
+func (s *Store) foreignTables() bool {
+	rows, err := s.db.QueryContext(context.Background(), `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = rows.Close() }()
+	ours := map[string]bool{"versions": true, "paths": true, "snapshots": true, "meta": true}
+	n, hasMeta, extra := 0, false, false
+	for rows.Next() {
+		var name string
+		if rows.Scan(&name) != nil {
+			return false
+		}
+		n++
+		hasMeta = hasMeta || name == "meta"
+		extra = extra || !ours[name]
+	}
+	return n > 0 && (!hasMeta || extra)
+}
+
 // restrict closes the database, journal and shared-memory files to everyone but the owner.
 func restrict(path string) {
 	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if st, err := os.Lstat(path + suffix); err != nil || st.Mode()&os.ModeSymlink != 0 {
+			continue // never chmod through a link
+		}
 		if err := os.Chmod(path+suffix, 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
 			slog.Default().Debug("index: cannot restrict file", "file", path+suffix, "err", err)
 		}
