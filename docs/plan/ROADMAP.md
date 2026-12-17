@@ -15,5 +15,9 @@ Mirrors GitHub milestones (design plan phases 0-7). Each milestone is a bare `X.
 | 1.0.0 | 7 | Mount, packaging, docs, security review, CI hardening | 41-45 |
 | 1.0.1 | 8 | Hardening after review: extraction and temp-folder safety, index permissions, purge and key-export fixes, selector bounds, release workflow and CI pinning, docs | 56-65 |
 
+| 1.0.2 | 9 | Hardening after the 1.0.1 review: foreign SQLite safety, sanitized errors, exact-host stale locks, test isolation, non-unix build, config trust check, borg safety env, failure-injection tests, docs | 73-79 |
+
+Ticket numbers 47, 48 and 50-55 were milestone or pull request numbers or unused, and 66 was the 1.0.1 pull request; no ticket carries them.
+
 Plan ambiguities resolved: phase 7 "packagin" read as packaging; section 9.3 heading damage read
 as "Purge choreography"; "Wake relay ... send the om" read as "send the magic packet from".

@@ -14,7 +14,7 @@ rules:
   - id: LOGIC-003
     rule: Passphrases come from a 0600 file or command and reach borg over fd 3; never env or argv.
   - id: LOGIC-004
-    rule: Stale locks are cleared only when every owner is local and its PID is confirmed dead.
+    rule: Stale locks are cleared only when every owner is on exactly this host (no suffix or prefix match) and its PID is confirmed dead; the lock roster is re-read before clearing.
   - id: LOGIC-005
     rule: A stream that ends with a borg error reports the typed error, never a clean EOF.
   - id: LOGIC-006
@@ -57,3 +57,21 @@ rules:
     rule: Provisioning refuses invalid or unsafe input and a storage retention not strictly longer than the engine retention before any remote command; the installed key may only run the repository service inside the client's directory; the run ends with a verification of every step.
   - id: LOGIC-025
     rule: mount is read-only (borg mount) into an existing empty folder; purge and forget refuse while anything is mounted, and a run warns first because the mount holds the repository lock and the run may wait or fail on it (ADR 0020).
+features:
+  - {id: FEAT-001, name: Browse and retrieve}
+  - {id: FEAT-002, name: "Index, search, history and restore drill"}
+  - {id: FEAT-003, name: "Jobs, run sequence, availability and wake, state"}
+  - {id: FEAT-004, name: Interactive shell}
+  - {id: FEAT-005, name: "Scheduling, diagnosis, verification cadence, notifications"}
+  - {id: FEAT-006, name: Add and remove protected paths through the tool-owned overlay}
+  - {id: FEAT-007, name: "Forget one snapshot, purge a path from history, append-only choice"}
+  - {id: FEAT-008, name: Remote server provisioning}
+  - {id: FEAT-009, name: Mount and unmount snapshots}
+failures:
+  - {id: FAIL-001, title: "CI lint failed on the first adapter push (errorlint, staticcheck)"}
+  - {id: FAIL-002, title: "CI lint failed (noctx) on exec.Command in lock_test.go"}
+  - {id: FAIL-003, title: Snapshots created in the same second are ordered wrongly}
+  - {id: FAIL-004, title: govulncheck v1.1.4 panics on the current Go toolchain}
+  - {id: FAIL-005, title: Borg rejects a repository after a purge rollback}
+constraints:
+  - {id: CONSTRAINT-001, name: Supported borg versions, file: docs/constraints/borg-versions.yaml}

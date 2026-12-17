@@ -70,15 +70,22 @@ the version is unchanged from the previous snapshot, `present`, `size`, `mtime`)
 
 ### `verify`
 `tiers`: per tier `tier` (`structure`, `full`, `drill`), `result`, `error`, `duration_seconds`; `exit_code`.
+When another strata run holds the lock nothing is verified: `skipped` (a message string, present only
+then) is set, `tiers` is empty and the exit code is 0.
 
 ### `diagnose`
 `findings`: per finding `area`, `status` (`ok`, `warn`, `fail`), `detail`, `hint` (the command that helps); `exit_code`.
 
 ### `schedule`
-`action` (`install`, `show`, `remove`) with `directory` (the systemd user unit directory; `install` and
-`show`), `units`, `enabled`, `calendar`, `random_delay_seconds`, `min_battery`, `installed`, `persistent`,
-`battery_condition`, `removed`. `show` reports the installed values as `random_delay` (the unit's text) and
-`verify_calendar`. `schedule check` is the timers' start condition and prints no document.
+`action` (`install`, `show`, `remove`).
+- `install`: `directory` (the systemd user unit directory), `units` (files written), `enabled`,
+  `calendar`, `random_delay_seconds`, `min_battery`.
+- `show`: `installed` (false alone when nothing is installed); otherwise `directory`, `calendar`,
+  `random_delay` (the unit's text, not seconds), `verify_calendar`, `persistent`, `battery_condition`
+  (true when the battery start condition is present).
+- `remove`: `removed`.
+
+`schedule check` is the timers' start condition and prints no document.
 
 ### `mount`
 `mountpoint` (absolute path), `snapshot` (the mounted snapshot name; empty with `all`), `all` (true when every
@@ -110,4 +117,4 @@ or `snapshot` (forget); `error` when `ok` is false.
 
 0 success; 1 partial (warnings); 2 destination unreachable; 3 repository error (lock, corruption,
 authentication); 4 configuration or usage error; 5 not found (a path or snapshot does not exist; an
-extension to plan 18.1); 130 interrupted.
+extension of the exit codes in [ADR 0007](adr/0007-minimal-cli.md)); 130 interrupted.
