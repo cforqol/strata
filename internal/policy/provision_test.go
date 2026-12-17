@@ -266,7 +266,7 @@ func TestProvisionRefusesToWriteThroughSymlinks(t *testing.T) {
 }
 
 func TestProvisionLaterStepFailures(t *testing.T) {
-	for _, on := range []string{"install -d -m 0700 -o strata-laptop /home", "chown strata-laptop", "chmod 0600", "chmod 0755", "tee /etc/systemd/system", "tee /usr/local/sbin", "systemctl start"} {
+	for _, on := range []string{"install -d -m 0700 -o strata-laptop /home", "install -m 0600 -o strata-laptop", "mv -T", "chmod 0755", "tee /etc/systemd/system", "tee /usr/local/sbin", "systemctl start"} {
 		srv := newServer()
 		srv.failOn = on
 		if _, err := Provision(context.Background(), srv.run, goodSpec(), nil); err == nil {
