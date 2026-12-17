@@ -5,4 +5,4 @@
 package frontend
 
 // renameNoReplace moves src to dst unless dst exists (best effort off Linux).
-func renameNoReplace(src, dst string) error { return renameNoReplaceFallback(src, dst) }
+func renameNoReplace(src, dst string) (bool, error) { return true, renameNoReplaceFallback(src, dst) }

@@ -12,10 +12,11 @@ import (
 // exists at that moment (renameat2 RENAME_NOREPLACE), so nothing created
 // there during a long extraction is ever replaced. Where the filesystem does
 // not support the flag it falls back to a check that is only best effort.
-func renameNoReplace(src, dst string) error {
+// The bool reports that the best-effort fallback was used.
+func renameNoReplace(src, dst string) (bool, error) {
 	err := unix.Renameat2(unix.AT_FDCWD, src, unix.AT_FDCWD, dst, unix.RENAME_NOREPLACE)
 	if errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOTSUP) {
-		return renameNoReplaceFallback(src, dst)
+		return true, renameNoReplaceFallback(src, dst)
 	}
-	return err
+	return false, err
 }
