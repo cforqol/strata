@@ -110,14 +110,18 @@ func TestInitCreateRepoAndExportKey(t *testing.T) {
 	if !strings.Contains(h.out.String(), "Exported the repository key") || !strings.Contains(h.out.String(), "stored on offline media") {
 		t.Fatalf("%q", h.out.String())
 	}
-	// Failures map through classify and the config stays written.
+	// Failures map through classify and no config is left behind, so a retry works.
 	h, path := initHarness(t)
 	h.be.initErr = &adapter.Error{Kind: adapter.KindUnreachable, Op: "init"}
 	if code := h.run("init", "--repo-path", "/r", "--create-repo"); code != ExitUnreachable {
 		t.Fatalf("%d", code)
 	}
-	if _, err := os.Stat(path); err != nil {
-		t.Fatal("config must be kept when repository creation fails")
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("no config may be written when repository creation fails")
+	}
+	h.be.initErr = nil
+	if code := h.run("init", "--repo-path", "/r", "--create-repo"); code != ExitOK {
+		t.Fatalf("retry after a failed creation: %d %s", code, h.err.String())
 	}
 	h, _ = initHarness(t)
 	h.be.exportErr = &adapter.Error{Kind: adapter.KindAuth, Op: "key-export"}
