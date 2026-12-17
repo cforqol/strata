@@ -163,3 +163,19 @@ func TestIntegrationStaleLock(t *testing.T) {
 		t.Fatalf("repo still unusable: %v", err)
 	}
 }
+
+// A process that exited but was not reaped is a zombie: it holds no lock.
+func TestPidAliveTreatsZombiesAsGone(t *testing.T) {
+	cmd := exec.CommandContext(context.Background(), "true") // #nosec G204 -- test
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Wait() }()
+	deadline := time.Now().Add(5 * time.Second)
+	for pidAlive(cmd.Process.Pid) {
+		if time.Now().After(deadline) {
+			t.Fatal("an exited, unreaped child still counts as alive")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
