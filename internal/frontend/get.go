@@ -203,7 +203,7 @@ func xdgOpen(ctx context.Context, path string) error {
 func removeTree(root string) {
 	_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err == nil && d.IsDir() {
-			_ = os.Chmod(p, 0o700)
+			_ = os.Chmod(p, 0o700) // #nosec G302 -- directories need the execute bit; owner only
 		}
 		return nil
 	})
