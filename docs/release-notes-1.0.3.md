@@ -7,6 +7,7 @@ Small hardening release (#80). No new commands, no schema change.
 - Desktop notifications escape `&`, `<` and `>`, so file names are never rendered as markup.
 - `init` prints the exported key path sanitized.
 - The passphrase command's error output is bounded like its standard output.
+- A deadline or cancel that fires before borg starts is reported as a timeout or a cancellation instead of an unknown error (this made a test flaky).
 
 ## Decided against
 - Account shell `nologin` for `provision`: sshd runs a forced command through the account's login shell, so `nologin` would stop `borg serve` from starting. The account keeps `/bin/sh`; the key restriction (`command=`, `restrict`) is what confines it.
