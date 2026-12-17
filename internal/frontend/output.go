@@ -63,15 +63,26 @@ func truncate(text string, width int) string {
 	return string(r[:width-1]) + "…"
 }
 
-// sanitizeName keeps hostile names from corrupting terminal output.
-func sanitizeName(s string) string {
+// sanitizeText neutralises terminal control characters like sanitizeName but
+// keeps line breaks and tabs, for messages that may span lines.
+func sanitizeText(s string) string {
 	return strings.Map(func(r rune) rune {
-		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || r == utf8.RuneError || unicode.Is(unicode.Cf, r) {
-			return '?'
+		if r == '\n' || r == '\t' {
+			return r
 		}
-		return r
+		return sanitizeRune(r)
 	}, s)
 }
+
+func sanitizeRune(r rune) rune {
+	if r < 0x20 || (r >= 0x7f && r <= 0x9f) || r == utf8.RuneError || unicode.Is(unicode.Cf, r) {
+		return '?'
+	}
+	return r
+}
+
+// sanitizeName keeps hostile names from corrupting terminal output.
+func sanitizeName(s string) string { return strings.Map(sanitizeRune, s) }
 
 func (a *App) loc() *time.Location {
 	if a.Loc != nil {

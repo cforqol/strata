@@ -40,7 +40,7 @@ func (a *App) lookupFailure(ctx context.Context, b Backend, sn core.Snapshot, pa
 	_, _ = fmt.Fprintf(a.Err, "strata: %s was not found in snapshot %s (%s).\n", sanitizeName(where), sanitizeName(sn.Name), a.stamp(sn.Time))
 	vl, verr := b.Versions(ctx, norm, teachProbeLimit)
 	if verr != nil {
-		_, _ = fmt.Fprintf(a.Err, "(could not search other snapshots: %v)\n", verr)
+		_, _ = fmt.Fprintf(a.Err, "(could not search other snapshots: %s)\n", sanitizeText(verr.Error()))
 		return ExitNotFound
 	}
 	var earlier, later []core.Version

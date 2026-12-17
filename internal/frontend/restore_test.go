@@ -87,3 +87,27 @@ func TestRenameNoReplaceFallback(t *testing.T) {
 		t.Fatalf("fallback must refuse an existing target, got %v", err)
 	}
 }
+
+// Names come from snapshots; an escape sequence in one must not reach the terminal through an error.
+func TestErrorsNeverCarryEscapeSequences(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	name := "a\x1b[2Jb\u202e.txt"
+	final := filepath.Join(dir, name)
+	if err := os.WriteFile(final, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(map[string]string{})
+	app := h.app
+	_, err := app.restoreInto(context.Background(), &raceBackend{fakeBackend: &fakeBackend{}}, core.Snapshot{Name: "s"}, core.Node{Name: name, Path: name}, final)
+	if err == nil {
+		t.Fatal("must refuse an existing target")
+	}
+	app.fail(err)
+	if out := h.err.String(); strings.ContainsAny(out, "\x1b\u202e") || !strings.Contains(out, "already exists") {
+		t.Fatalf("%q", out)
+	}
+	if got := sanitizeText("a\nb\tc\x1b[0m"); got != "a\nb\tc?[0m" {
+		t.Fatalf("%q", got)
+	}
+}

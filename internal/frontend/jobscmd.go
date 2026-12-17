@@ -331,7 +331,7 @@ func (a *App) statusCmd(_ context.Context, _ Backend, args []string) int {
 	}
 	state, err := policy.StateStore{Path: a.cur.StatePath}.Load()
 	if err != nil {
-		_, _ = fmt.Fprintln(a.Err, "warning:", err)
+		_, _ = fmt.Fprintln(a.Err, "warning:", sanitizeText(err.Error()))
 	}
 	if a.json {
 		return a.emitJSON("status", map[string]any{"jobs": state.Sorted()})

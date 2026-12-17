@@ -360,7 +360,7 @@ func (a *App) scheduleIndexing(b Backend, st Settings, global []string, cmd stri
 		return
 	}
 	if err := a.Spawn(append(append([]string{}, global...), "index", "--background")); err != nil {
-		_, _ = fmt.Fprintln(a.Err, "strata: could not start background indexing:", err)
+		_, _ = fmt.Fprintln(a.Err, "strata: could not start background indexing:", sanitizeText(err.Error()))
 	}
 }
 
@@ -421,7 +421,8 @@ func (a *App) configPath(flagVal string) string {
 	return a.ConfigPath()
 }
 
-func (a *App) fail(err error) { _, _ = fmt.Fprintln(a.Err, "strata:", err) }
+// fail prints err; names inside it may come from a snapshot, so control characters are neutralised.
+func (a *App) fail(err error) { _, _ = fmt.Fprintln(a.Err, "strata:", sanitizeText(err.Error())) }
 
 // failCode prints err with a hint and maps it to an exit code.
 func (a *App) failCode(err error) int {

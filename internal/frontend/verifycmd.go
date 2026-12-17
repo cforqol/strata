@@ -59,7 +59,7 @@ func (a *App) deliver(ctx context.Context, cfg *config.Config, nts []policy.Noti
 	for _, nt := range nts {
 		res := n.Notify(ctx, nt)
 		for _, e := range res.ChannelErr {
-			_, _ = fmt.Fprintln(a.Err, "warning: notification channel failed:", e)
+			_, _ = fmt.Fprintln(a.Err, "warning: notification channel failed:", sanitizeText(e))
 		}
 	}
 }
