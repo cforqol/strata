@@ -125,7 +125,7 @@ func (a *App) initCmd(ctx context.Context, cfgPath string, args []string, log *s
 			if err := b.ExportKey(ctx, abs); err != nil {
 				return a.failCode(err)
 			}
-			_, _ = fmt.Fprintf(a.Out, "Exported the repository key to %s. Move it to offline media.\n", abs)
+			_, _ = fmt.Fprintf(a.Out, "Exported the repository key to %s. Move it to offline media.\n", sanitizeName(abs))
 		}
 	}
 	a.printHistoryChoice(d, *history == "")

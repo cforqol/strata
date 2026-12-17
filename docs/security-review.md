@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Security review
 
-Scope: strata 1.0.2 (client only; the backup server is stock borg behind a restricted ssh key). First reviewed at 1.0.0, updated for the 1.0.1 and 1.0.2 fixes.
+Scope: strata 1.0.3 (client only; the backup server is stock borg behind a restricted ssh key). First reviewed at 1.0.0, updated for the 1.0.1 to 1.0.3 fixes.
 
 ## Assets and trust boundaries
 
