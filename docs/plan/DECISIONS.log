@@ -25,3 +25,4 @@
 2026-12-17T14:50Z 1.0.2 content complete: review round 2 follow-ups #73-#79
 2026-12-17T15:34Z release: 1.0.2 tagged and published by the release workflow; milestone 10 closed; remainder in #80 (1.0.3)
 2026-12-17T22:36Z 1.0.3 content complete: #80 partial (pango, key path, stderr bound); nologin rejected (forced command needs login shell); rest deferred
+2026-12-17T22:57Z release: 1.0.3 tagged and published; milestone 11 closed; roadmap complete
