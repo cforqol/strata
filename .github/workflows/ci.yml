@@ -34,6 +34,32 @@ jobs:
           awk -v p="$pct" 'BEGIN { exit (p >= 90.0) ? 0 : 1 }' || { echo "coverage ${pct}% is below 90%" >&2; exit 1; }
       - uses: golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9 # v8
         with: {version: v2.16.0}
+  borg-compat:
+    # The supported range is borg 1.2 and newer 1.x (docs/constraints/borg-versions.yaml): run the real-borg tests on both ends.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {borg: "1.2.8", asset: borg-linuxnew64, sha256: 85847a2ceb27d4a6c0ca0c0fb92d31bb2c1fcf6c77df1b2275b3f6f161d3571c}
+          - {borg: "1.4.1", asset: borg-linux-glibc231, sha256: 814c5b6f5e877366aaa790494a79be7a1eeced7e7fa659aaac429cf613276ab8}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with: {go-version: "1.24"}
+      - name: Install pinned borg ${{ matrix.borg }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/borgbin"
+          curl -fsSL -o "$RUNNER_TEMP/borgbin/borg" "https://github.com/borgbackup/borg/releases/download/${{ matrix.borg }}/${{ matrix.asset }}"
+          echo "${{ matrix.sha256 }}  $RUNNER_TEMP/borgbin/borg" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/borgbin/borg"
+          echo "$RUNNER_TEMP/borgbin" >> "$GITHUB_PATH"
+      - run: borg --version
+      - run: go test -timeout 20m -count=1 ./internal/adapter ./internal/policy ./internal/index ./internal/frontend
+        env:
+          STRATA_REQUIRE_BORG: "1"
   secret-scan:
     runs-on: ubuntu-latest
     timeout-minutes: 30
