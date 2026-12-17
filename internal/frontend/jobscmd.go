@@ -167,7 +167,7 @@ func (a *App) runJobs(ctx context.Context, b Backend, names string) int {
 	r := &policy.Runner{
 		Repo: op.PolicyRepo(), Avail: avail, Where: whereOf(cfg.Destination), State: policy.StateStore{Path: a.cur.StatePath},
 		Hooks: run, Now: a.Now, PathExists: func(p string) bool { _, err := os.Stat(p); return err == nil },
-		Mounts: func() string { m, _ := os.ReadFile("/proc/self/mounts"); return string(m) },
+		Mounts: a.mountTable,
 	}
 	if a.cur.LockPath != "" {
 		r.Lock = func() (func(), bool, error) { return policy.FileLock(a.cur.LockPath) }
