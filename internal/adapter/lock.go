@@ -100,7 +100,8 @@ func fqdnHostname() (string, error) {
 // is on this host and its process is confirmed dead. It returns the number of
 // owners cleared. A live or unverifiable owner yields a KindLock error and
 // nothing is touched. PID reuse after a crash can make a dead owner look
-// alive; that errs on the safe side (ADR 0004).
+// alive; that errs on the safe side (ADR 0004). Its only caller holds the
+// local run lock, so no strata run starts between the check and break-lock.
 func (c *Client) ClearStaleLocks(ctx context.Context) (int, error) {
 	owners, err := c.Locks()
 	if err != nil || len(owners) == 0 {

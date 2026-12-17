@@ -53,7 +53,7 @@ func (a *App) deliver(ctx context.Context, cfg *config.Config, nts []policy.Noti
 	}
 	n, err := a.notifier(cfg)
 	if err != nil {
-		_, _ = fmt.Fprintln(a.Err, "warning: notifications are not delivered:", policy.Excerpt(err.Error()))
+		_, _ = fmt.Fprintln(a.Err, "warning: notifications are not delivered:", sanitizeText(policy.Excerpt(err.Error())))
 		return
 	}
 	for _, nt := range nts {
