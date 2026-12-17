@@ -104,7 +104,7 @@ func NewClient(cfg Config) (*Client, error) {
 		cfg.Exec = OSExecutor{}
 	}
 	if cfg.Hostname == nil {
-		cfg.Hostname = os.Hostname
+		cfg.Hostname = fqdnHostname
 	}
 	if cfg.PIDAlive == nil {
 		cfg.PIDAlive = pidAlive
@@ -153,6 +153,11 @@ func (c *Client) argv(s spec) []string {
 	return append(a, s.pos...)
 }
 
+// safetyEnv are borg's switches that disable its downgrade protections.
+var safetyEnv = map[string]bool{
+	"BORG_RELOCATED_REPO_ACCESS_IS_OK": true, "BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK": true,
+}
+
 // secretEnv lists variables that could carry a passphrase in plain text; they
 // are never inherited (plan 12).
 var secretEnv = map[string]bool{
@@ -164,12 +169,15 @@ func (c *Client) environ() []string {
 	var env []string
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
-		if !secretEnv[name] {
+		if !secretEnv[name] && !safetyEnv[name] {
 			env = append(env, kv)
 		}
 	}
 	// TZ=UTC makes borg's naive timestamps UTC (ADR 0004).
 	env = append(env, "TZ=UTC")
+	// Borg's relocation and unencrypted-repository prompts stay on whatever the
+	// environment says; only the configuration may switch them off.
+	env = append(env, "BORG_RELOCATED_REPO_ACCESS_IS_OK=no", "BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=no")
 	return append(env, c.cfg.Env...)
 }
 

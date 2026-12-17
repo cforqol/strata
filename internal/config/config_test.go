@@ -202,7 +202,6 @@ func TestLoadAndOverlay(t *testing.T) {
 		t.Fatalf("overlay must be additive and de-duplicated: %+v", j)
 	}
 	for name, src := range map[string]string{
-		"unknown job":   "[[job]]\nname = \"ghost\"\n",
 		"no name":       "[[job]]\ninclude = [\"/x\"]\n",
 		"relative incl": "[[job]]\nname = \"home\"\ninclude = [\"x\"]\n",
 		"empty excl":    "[[job]]\nname = \"home\"\nexclude = [\"\"]\n",

@@ -140,7 +140,7 @@ func (a *App) openCmd(ctx context.Context, b Backend, args []string) int {
 		return a.failCode(err)
 	}
 	if err := a.Opener(ctx, final); err != nil {
-		_, _ = fmt.Fprintf(a.Err, "strata: could not open it with the desktop handler: %v\nThe copy is at %s\n", err, final)
+		_, _ = fmt.Fprintf(a.Err, "strata: could not open it with the desktop handler: %v\nThe copy is at %s\n", sanitizeText(err.Error()), sanitizeName(final))
 		return ExitRepo
 	}
 	_, _ = fmt.Fprintf(a.Out, "Opened /%s from snapshot %s (temporary copy: %s)\n", sanitizeName(node.Path), sanitizeName(sn.Name), sanitizeName(final))
@@ -179,7 +179,7 @@ func (a *App) pruneOpenCopies(base string) {
 			continue // only what strata made
 		}
 		if info, err := e.Info(); err == nil && info.ModTime().Before(cutoff) {
-			_ = os.RemoveAll(filepath.Join(base, e.Name()))
+			removeTree(filepath.Join(base, e.Name()))
 		}
 	}
 }
@@ -196,4 +196,16 @@ func xdgOpen(ctx context.Context, path string) error {
 	}
 	go func() { _ = cmd.Wait() }()
 	return nil
+}
+
+// removeTree deletes a restored copy even when the snapshot held read-only
+// folders, which RemoveAll alone cannot empty.
+func removeTree(root string) {
+	_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			_ = os.Chmod(p, 0o700) // #nosec G302 G122 -- owner-only directories inside our private copy folder
+		}
+		return nil
+	})
+	_ = os.RemoveAll(root)
 }

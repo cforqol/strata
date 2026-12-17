@@ -4,6 +4,7 @@ package index
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"os"
@@ -625,5 +626,35 @@ func TestDiscardRemovesTheFiles(t *testing.T) {
 		if _, err := os.Stat(path + suffix); err == nil {
 			t.Errorf("%s survived", path+suffix)
 		}
+	}
+}
+
+// A valid SQLite database that is not ours (a mistyped index path) is never altered.
+func TestForeignSQLiteDatabaseIsNeverModified(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "other.sqlite")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(context.Background(), `CREATE TABLE paths(x); INSERT INTO paths VALUES('mine')`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	if s, err := Open(path, nil); err == nil {
+		_ = s.Close()
+		t.Fatal("a foreign database must be refused")
+	}
+	db, err = sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	var v string
+	if err := db.QueryRowContext(context.Background(), `SELECT x FROM paths`).Scan(&v); err != nil || v != "mine" {
+		t.Fatalf("foreign data changed: %q %v", v, err)
+	}
+	var n int
+	if err := db.QueryRowContext(context.Background(), `SELECT count(*) FROM sqlite_master WHERE name IN ('meta','versions','snapshots')`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("strata tables were added to a foreign file: %d %v", n, err)
 	}
 }

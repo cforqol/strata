@@ -41,6 +41,14 @@ func PartialSnapshots(names []string, j Job) []string {
 func BorgMounts(mounts string) []string {
 	var out []string
 	for _, line := range strings.Split(mounts, "\n") {
+		if head, tail, ok := strings.Cut(line, " - "); ok {
+			// mountinfo: "id parent dev root mountpoint opts ... - fstype source opts"
+			hf, tf := strings.Fields(head), strings.Fields(tail)
+			if len(hf) >= 5 && len(tf) >= 2 && (strings.Contains(tf[0], "borgfs") || tf[1] == "borgfs") {
+				out = append(out, unescapeMount(hf[4]))
+			}
+			continue
+		}
 		f := strings.Fields(line)
 		if len(f) >= 3 && (f[0] == "borgfs" || f[2] == "fuse.borgfs") {
 			out = append(out, unescapeMount(f[1]))

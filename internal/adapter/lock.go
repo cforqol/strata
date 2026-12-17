@@ -8,11 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
+	"time"
 )
 
 // LockOwner identifies the holder of a repository lock as recorded by borg.
@@ -59,7 +60,7 @@ func (c *Client) Locks() ([]LockOwner, error) {
 			host, ok1 := r[0].(string)
 			pid, ok2 := r[1].(float64)
 			tid, ok3 := r[2].(float64)
-			if !ok1 || !ok2 || !ok3 || pid < 1 {
+			if !ok1 || !ok2 || !ok3 || pid < 1 || pid > maxPID || pid != float64(int(pid)) {
 				return nil, protocolError("locks", "malformed lock record")
 			}
 			out = append(out, LockOwner{Host: host, PID: int(pid), TID: int(tid), Exclusive: group.excl})
@@ -68,22 +69,39 @@ func (c *Client) Locks() ([]LockOwner, error) {
 	return out, nil
 }
 
-// pidAlive reports whether a process exists (EPERM means it does, owned by someone else).
-func pidAlive(pid int) bool {
-	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
-}
+// maxPID bounds a plausible process id (Linux allows up to 2^22).
+const maxPID = 1 << 22
 
+// sameHost requires an exact match: a lock held by box.other.org is not ours
+// just because this machine is called box.
 func sameHost(lockHost, local string) bool {
 	h, _, _ := strings.Cut(lockHost, "@")
-	return h == local || strings.HasPrefix(h, local+".")
+	return h != "" && h == local
+}
+
+// fqdnHostname is the name borg records in its lock (the fully qualified
+// name), falling back to the plain host name when it cannot be resolved.
+func fqdnHostname() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	h, err := os.Hostname()
+	if err != nil {
+		return "", err
+	}
+	if cname, err := net.DefaultResolver.LookupCNAME(ctx, h); err == nil {
+		if c := strings.TrimSuffix(cname, "."); c != "" {
+			return c, nil
+		}
+	}
+	return h, nil
 }
 
 // ClearStaleLocks breaks the repository lock only when every recorded owner
 // is on this host and its process is confirmed dead. It returns the number of
 // owners cleared. A live or unverifiable owner yields a KindLock error and
 // nothing is touched. PID reuse after a crash can make a dead owner look
-// alive; that errs on the safe side (ADR 0004).
+// alive; that errs on the safe side (ADR 0004). Its only caller holds the
+// local run lock, so no strata run starts between the check and break-lock.
 func (c *Client) ClearStaleLocks(ctx context.Context) (int, error) {
 	owners, err := c.Locks()
 	if err != nil || len(owners) == 0 {
@@ -101,6 +119,20 @@ func (c *Client) ClearStaleLocks(ctx context.Context) (int, error) {
 		case c.alive(o.PID):
 			return 0, &Error{Kind: KindLock, Op: "break-lock", ExitCode: -1,
 				Msg: fmt.Sprintf("lock held by running process %d", o.PID)}
+		}
+	}
+	// A new owner may have appeared since the first read: break nothing unless
+	// the roster is exactly what was verified.
+	again, err := c.Locks()
+	if err != nil {
+		return 0, err
+	}
+	if len(again) != len(owners) {
+		return 0, &Error{Kind: KindLock, Op: "break-lock", ExitCode: -1, Msg: "the lock changed while it was being checked; try again"}
+	}
+	for i := range again {
+		if again[i] != owners[i] {
+			return 0, &Error{Kind: KindLock, Op: "break-lock", ExitCode: -1, Msg: "the lock changed while it was being checked; try again"}
 		}
 	}
 	s := spec{op: "break-lock", sub: "break-lock", pos: []string{c.cfg.Repo}}

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -41,7 +42,7 @@ func (p Passphrase) read(ctx context.Context) ([]byte, error) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, p.Command[0], p.Command[1:]...) // #nosec G204 -- argv only, user-configured
 		var out, errb bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &out, &errb
+		cmd.Stdout, cmd.Stderr = &limitedBuffer{b: &out, max: maxPassphrase + 2}, &errb
 		if err := cmd.Run(); err != nil {
 			return nil, fmt.Errorf("passphrase command %q failed: %w", p.Command[0], err)
 		}
@@ -71,11 +72,10 @@ func readPassphraseFile(path string) ([]byte, error) {
 		return nil, fmt.Errorf("passphrase file %s is larger than %d bytes", path, maxPassphrase)
 	}
 	b := make([]byte, st.Size())
-	n, err := f.Read(b)
-	if err != nil && n != len(b) {
+	if _, err := io.ReadFull(f, b); err != nil {
 		return nil, fmt.Errorf("passphrase file: %w", err)
 	}
-	return trimPassphrase(b[:n])
+	return trimPassphrase(b)
 }
 
 func trimPassphrase(b []byte) ([]byte, error) {
@@ -114,4 +114,18 @@ func redactor(secret []byte) func(string) string {
 	}
 	sec := string(secret)
 	return func(s string) string { return strings.ReplaceAll(s, sec, "[redacted]") }
+}
+
+// limitedBuffer stops a runaway command from filling memory: past max it
+// reports an error, which fails the command.
+type limitedBuffer struct {
+	b   *bytes.Buffer
+	max int
+}
+
+func (l *limitedBuffer) Write(p []byte) (int, error) {
+	if l.b.Len()+len(p) > l.max {
+		return 0, errors.New("passphrase command printed too much")
+	}
+	return l.b.Write(p)
 }

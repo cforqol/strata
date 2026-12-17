@@ -16,7 +16,7 @@ Hardening release after the 1.0.0 security and QA review. No new commands and no
 - Documentation brought in line with the code (#65).
 
 ## Known issues and deferred
-- Hidden maintenance commands `compare`, `wake` and `reindex` (plan 7.1) are not implemented.
+- Hidden maintenance commands `compare`, `wake` and `reindex` are not implemented.
 - Test hygiene (#62): shared seeded borg repositories, sleep removal, context threading in the index store and stricter lint are deferred.
 - A borg 1.2 / 1.4 test matrix in CI is deferred (#64).
 - Unchanged from 1.0.0: Linux only; mount needs FUSE in borg; a SIGKILL during purge cannot roll back automatically; provisioning is tested against doubles, not a live server.

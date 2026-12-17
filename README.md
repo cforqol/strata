@@ -4,8 +4,8 @@
 A file manager for Borg backups: browse, search, and retrieve any version of any
 file, from any point in time.
 
-Status: 1.0.1. See [docs/user-guide.md](docs/user-guide.md). One small Go executable; the only runtime dependency
-is `borg` (1.2 or newer 1.x).
+Status: 1.0.2. See [docs/user-guide.md](docs/user-guide.md). One small Go executable; the only runtime
+dependency is `borg` (1.2 or newer 1.x).
 
 ## Try it
 
@@ -30,7 +30,7 @@ is `borg` (1.2 or newer 1.x).
 | `strata verify --due` | Weekly structure check, monthly full verification, weekly restore drill |
 | `strata diagnose` | Read-only health check, with the command that fixes each finding |
 | `strata shell` (alias `sh`) | Interactive session: prompt with snapshot and folder, `cd`, `ls`, `snap`, `older`/`newer`, `cat`, `get`, `find`, Tab completion |
-| `strata run [--job A,B]` | Run the configured jobs: snapshot, retention, compact, verify, index, record |
+| `strata run [--job A,B] \| [--name N] [--one-file-system=false] [PATH...]` | Without paths: run the configured jobs (snapshot, retention, compact, verify, index, record), `--job` selects some. With paths: a minimal backup now, named by `--name`, not crossing filesystems unless `--one-file-system=false` |
 | `strata status` | Last attempt and last success of every job |
 | `strata ls [-s SEL] [-l] [-H] [-t [-L N]] [PATH]` | List a folder: short, long, tree |
 | `strata find [-p] [--job J] [--after D] [--before D] [--min-size S] [--max-size S] [--latest\|--deleted] [--all-versions] [-n N] [--no-index] QUERY` | Search names across every snapshot (substring or glob) |
@@ -40,7 +40,6 @@ is `borg` (1.2 or newer 1.x).
 | `strata cat [-s SEL] PATH` | Stream a file to standard output |
 | `strata get [-s SEL] PATH DEST` | Copy a file or folder out (never overwrites) |
 | `strata open [-s SEL] PATH` | Extract to a temporary place and open with the desktop handler |
-| `strata run [--name N] PATH...` | Minimal backup now (`--one-file-system` by default) |
 | `strata init --repo-path P ...` | One-time setup: writes the config once, prints what to keep safe |
 
 `SEL` is `@latest` (default), `@2024-11-20`, `@2024-11-20T15:04`, `@~3d` or a snapshot name.
@@ -53,6 +52,19 @@ Global flags go before the command: `--repo PATH`, `--config FILE`, `--passphras
 `STRATA_PASSPHRASE_FILE` and `STRATA_CONFIG` stand in for the matching flags (paths only, never a secret);
 `STRATA_NO_INDEX` (any value) ignores the search index. `purge` and `forget` need the configuration file
 (it records the append-only setting and the storage dataset), so `--repo` alone is not enough for them.
+
+More flags:
+- `add` / `rm`: `--job NAME`, and `--exclude` to add or take back an exclusion pattern instead of a path.
+- `forget` / `purge`: `--confirm` (restate the target non-interactively) and `--no-safety-snapshot`
+  (skip the storage snapshot, giving up the rollback); `purge` also `--dry-run`.
+- `schedule install`: `--calendar`, `--verify-calendar`, `--delay`, `--min-battery`, `--no-enable`.
+- `verify`: `--structure`, `--full`, `--drill` (run only that tier) or `--due`.
+- `history`: `--no-index` (use only what is indexed already).
+- `init`: `--encryption MODE`, `--export-key FILE`, `--history append-only|purgeable`, `--protect PATH`
+  (repeatable), `--host`, `--user`, `--port`, besides `--repo-path`, `--passphrase-file` and `--create-repo`.
+
+Display: `NO_COLOR` disables colour, `CLICOLOR_FORCE` forces it when output is not a terminal, and
+`COLUMNS` sets the width on a terminal (20 to 1000, default 80).
 
 Exit codes: 0 ok, 1 partial, 2 destination unreachable, 3 repository error, 4 configuration,
 5 not found, 130 interrupted.

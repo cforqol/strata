@@ -31,7 +31,7 @@ func lockClient(t *testing.T, repo string, fe *fakeExec, alive bool) *Client {
 	t.Helper()
 	return newTestClient(t, fe, func(c *Config) {
 		c.Repo = repo
-		c.Hostname = func() (string, error) { return "box", nil }
+		c.Hostname = func() (string, error) { return "box.lan", nil }
 		c.PIDAlive = func(int) bool { return alive }
 	})
 }
@@ -55,7 +55,7 @@ func TestLocksParsing(t *testing.T) {
 	if got, err := lockClient(t, repoWithRoster(t, ""), nil, false).Locks(); got != nil || err != nil {
 		t.Fatalf("no roster: %v %v", got, err)
 	}
-	for name, doc := range map[string]string{"junk": `{`, "bad record": `{"exclusive":[["h","x",0]]}`, "zero pid": `{"exclusive":[["h",0,0]]}`} {
+	for name, doc := range map[string]string{"junk": `{`, "bad record": `{"exclusive":[["h","x",0]]}`, "zero pid": `{"exclusive":[["h",0,0]]}`, "huge pid": `{"exclusive":[["h",99999999999,0]]}`, "fractional pid": `{"exclusive":[["h",1.5,0]]}`} {
 		if _, err := lockClient(t, repoWithRoster(t, doc), nil, false).Locks(); !errors.Is(err, KindProtocol) {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -114,7 +114,7 @@ func TestPidAliveAndSameHost(t *testing.T) {
 	if !pidAlive(os.Getpid()) || pidAlive(1<<22+12345) {
 		t.Fatal("pidAlive wrong")
 	}
-	if !sameHost("box.lan@123", "box") || !sameHost("box@1", "box") || sameHost("boxer@1", "box") || sameHost("x@1", "box") {
+	if !sameHost("box.lan@123", "box.lan") || sameHost("box.lan@1", "box") || sameHost("box.other.org@1", "box") || sameHost("box@1", "box.lan") || sameHost("@1", "") || sameHost("x@1", "box") {
 		t.Fatal("sameHost wrong")
 	}
 }

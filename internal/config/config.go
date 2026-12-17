@@ -143,6 +143,8 @@ type Config struct {
 	Notify      Notify
 	Jobs        []Job
 	Source      string // path of the main file
+	// OverlayOrphans names overlay jobs the main file no longer defines; their entries are ignored.
+	OverlayOrphans []string
 }
 
 // Env locates files; it is injected so tests need no real home directory.
@@ -225,6 +227,11 @@ func readBounded(path string) ([]byte, error) {
 
 // Load reads and validates the main file, then merges the overlay when it exists.
 func Load(path string, env Env) (*Config, error) {
+	// The file can name hooks and a passphrase command that strata will run:
+	// it must not be editable by anyone else.
+	if err := checkTrusted(path); err != nil {
+		return nil, &Error{File: path, Msg: err.Error(), Err: err}
+	}
 	src, err := readBounded(path)
 	if err != nil {
 		return nil, &Error{File: path, Msg: "cannot read configuration: " + sanitizeErr(err), Err: err}

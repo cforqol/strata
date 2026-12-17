@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Capacity, retention and wake: operating notes
 
-## Capacity rules of thumb (plan section 14)
+## Capacity rules of thumb
 
 | Quantity | Rule |
 | --- | --- |
@@ -10,8 +10,11 @@
 | Destination reservation | 1.5 times the source data size |
 | Search index | about 30 bytes per version row and 100 bytes per unique path; a laptop with 500k paths and 30 snapshots is 150 to 250 MB |
 
-Runs warn at high usage and abort before the destination is full. A purge needs free space for
-the rewrite and refuses without it.
+A run checks capacity (stage 3) only where it can be measured: for a local repository, from the
+filesystem holding it. For a remote destination the stage is reported as skipped ("not available for
+this destination"); watch the server yourself. Thresholds: a warning at 85% full, and at 95% or more
+the run refuses to start (exit 3, "free space or prune first"). If the usage cannot be determined the
+stage is skipped. A purge needs free space for the rewrite and refuses without it.
 
 ## Retention advice
 

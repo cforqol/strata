@@ -2,9 +2,9 @@
 id: FEAT-009
 name: Mount and unmount snapshots
 status: implemented
-version: 1.0.0
+version: 1.0.0  # introduced in 1.0.0; the re-check after taking the run lock came with 1.0.1
 tickets: [41]
-description: Exposes one snapshot, or every snapshot (one folder each), as a read-only filesystem through borg's FUSE mount, for bulk work with ordinary tools; unmount removes it.
+description: Exposes one snapshot, or every snapshot (one folder each), as a read-only filesystem through borg's FUSE mount, for bulk work with ordinary tools; unmount removes it. Since 1.0.1, purge and forget check for mounts a second time after they take the local run lock, so a mount started in between is still refused.
 commands:
   - strata mount [-s SEL | --all] MOUNTPOINT
   - strata unmount MOUNTPOINT   # alias: umount

@@ -44,6 +44,23 @@ func (o *Overlay) Job(name string, create bool) *OverlayJob {
 	return &o.Jobs[len(o.Jobs)-1]
 }
 
+// validate rejects entries the loader would refuse, so a bad edit never reaches the file.
+func (o *Overlay) validate(path string) error {
+	for _, j := range o.Jobs {
+		for _, p := range j.Include {
+			if p == "" || strings.ContainsRune(p, 0) || (!strings.HasPrefix(p, "/") && p != "~" && !strings.HasPrefix(p, "~/")) {
+				return &Error{File: path, Msg: fmt.Sprintf("include %q must be absolute or start with ~/", p)}
+			}
+		}
+		for _, p := range j.Exclude {
+			if p == "" || strings.ContainsRune(p, 0) {
+				return &Error{File: path, Msg: "exclusion patterns must be non-empty"}
+			}
+		}
+	}
+	return nil
+}
+
 // prune drops jobs that carry nothing.
 func (o *Overlay) prune() {
 	kept := o.Jobs[:0]
@@ -168,6 +185,9 @@ func EditOverlay(path string, fn func(*Overlay) error) error {
 	}
 	before, _ := toml.Marshal(o)
 	if err := fn(o); err != nil {
+		return err
+	}
+	if err := o.validate(path); err != nil {
 		return err
 	}
 	if after, _ := toml.Marshal(o); bytes.Equal(before, after) {

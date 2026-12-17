@@ -15,9 +15,13 @@ Install `borgbackup` 1.2 or newer 1.x. From source: `make build`.
     strata init --repo-path /srv/borg/laptop --passphrase-file ~/.config/strata/pass --create-repo
     strata schedule install
 
-`init` writes one configuration file, once, and prints the three things you must keep safe (see the
-disaster-recovery runbook). Choose append-only (safe against a compromised client) or purgeable
-(allows `strata purge`) here; the trade-off is stated at the prompt.
+`init` is non-interactive: it asks nothing. It writes one configuration file, once, and prints the
+three things you must keep safe (see the disaster-recovery runbook). Choose the history protection
+with `--history append-only` (safe against a compromised client; `strata purge` is unavailable) or
+`--history purgeable` (allows `strata purge`; history is only as safe as this client). Without the
+flag the default is append-only for a remote repository (`--host`) and purgeable for a local one.
+After writing, `init` prints the trade-off of the mode in effect; to change it later edit
+`append_only` in the configuration file (and the server key restriction).
 
 ## Everyday use
 

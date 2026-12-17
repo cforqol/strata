@@ -167,7 +167,7 @@ func (a *App) runJobs(ctx context.Context, b Backend, names string) int {
 	r := &policy.Runner{
 		Repo: op.PolicyRepo(), Avail: avail, Where: whereOf(cfg.Destination), State: policy.StateStore{Path: a.cur.StatePath},
 		Hooks: run, Now: a.Now, PathExists: func(p string) bool { _, err := os.Stat(p); return err == nil },
-		Mounts: func() string { m, _ := os.ReadFile("/proc/self/mounts"); return string(m) },
+		Mounts: a.mountTable,
 	}
 	if a.cur.LockPath != "" {
 		r.Lock = func() (func(), bool, error) { return policy.FileLock(a.cur.LockPath) }
@@ -185,6 +185,9 @@ func (a *App) runJobs(ctx context.Context, b Backend, names string) int {
 		}
 	}
 	a.warnActiveMount()
+	for _, n := range cfg.OverlayOrphans {
+		_, _ = fmt.Fprintf(a.Err, "strata: warning: the overlay has entries for job %s, which the configuration no longer defines; they are ignored\n", sanitizeName(n))
+	}
 	rep, err := r.Run(ctx, jobs)
 	if err != nil {
 		return a.failCode(err)
@@ -331,7 +334,7 @@ func (a *App) statusCmd(_ context.Context, _ Backend, args []string) int {
 	}
 	state, err := policy.StateStore{Path: a.cur.StatePath}.Load()
 	if err != nil {
-		_, _ = fmt.Fprintln(a.Err, "warning:", err)
+		_, _ = fmt.Fprintln(a.Err, "warning:", sanitizeText(err.Error()))
 	}
 	if a.json {
 		return a.emitJSON("status", map[string]any{"jobs": state.Sorted()})

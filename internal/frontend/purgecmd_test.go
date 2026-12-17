@@ -425,7 +425,7 @@ type lockedBackend struct {
 func (l lockedBackend) LiveLocks() ([]adapter.LockOwner, error) { return l.owners, l.err }
 
 func TestMountedReasonUsesTheRepositoryLock(t *testing.T) {
-	a := &App{}
+	a := &App{MountInfo: func() string { return "" }} // hermetic: never the host mount table
 	d := config.Destination{RepoPath: "/r"}
 	if got := a.mountedReason(d, lockedBackend{owners: []adapter.LockOwner{{PID: 4242}}}); !strings.Contains(got, "4242") {
 		t.Errorf("a live lock holder blocks the rewrite: %q", got)

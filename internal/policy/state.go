@@ -51,6 +51,9 @@ type State struct {
 // empty and usable (the record is advisory, never authoritative).
 var ErrCorruptState = errors.New("state file unreadable")
 
+// errBadJSON marks content that is present but malformed: the only case Update heals.
+var errBadJSON = errors.New("malformed content")
+
 // MaxErrorExcerpt bounds the stored engine error.
 const MaxErrorExcerpt = 300
 
@@ -90,7 +93,7 @@ func (s StateStore) Load() (State, error) {
 	}
 	var st State
 	if err := json.Unmarshal(b, &st); err != nil || st.Jobs == nil {
-		return empty, fmt.Errorf("%w: %s", ErrCorruptState, s.Path)
+		return empty, fmt.Errorf("%w: %w: %s", ErrCorruptState, errBadJSON, s.Path)
 	}
 	return st, nil
 }
@@ -130,6 +133,10 @@ func (s StateStore) Save(st State) error {
 		_ = os.Remove(name)
 		return err
 	}
+	if d, err := os.Open(dir); err == nil { // #nosec G304 -- the state directory
+		_ = d.Sync()
+		_ = d.Close()
+	}
 	return nil
 }
 
@@ -142,7 +149,11 @@ func (s StateStore) Update(fn func(*State)) error {
 		return err
 	}
 	defer unlock()
-	st, _ := s.Load() // a corrupt record heals by being rewritten
+	st, lerr := s.Load()
+	if lerr != nil && !errors.Is(lerr, errBadJSON) {
+		return lerr // unreadable (permissions, I/O): never overwrite what could not be read
+	}
+	// malformed content heals by being rewritten
 	if st.Jobs == nil {
 		st.Jobs = map[string]JobState{}
 	}

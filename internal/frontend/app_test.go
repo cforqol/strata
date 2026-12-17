@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -348,6 +349,8 @@ func TestClassifyMatrix(t *testing.T) {
 func TestIntegrationRunListCat(t *testing.T) {
 	t.Parallel()
 	fx := borgtest.SharedEncrypted(t)
+	// The repository is shared by the whole process: a repeated run (-count) needs its own name.
+	snapName := "e2e-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	pw := filepath.Join(t.TempDir(), "pw")
 	if err := os.WriteFile(pw, []byte(borgtest.EncryptedPassphrase+"\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -377,15 +380,15 @@ func TestIntegrationRunListCat(t *testing.T) {
 		}
 		return newBorg(cl, s.IndexPath, log), nil
 	}
-	if code := h.run("run", "--name", "e2e-snap", src); code != ExitOK {
+	if code := h.run("run", "--name", snapName, src); code != ExitOK {
 		t.Fatalf("run: %d %s", code, h.err.String())
 	}
 	h.out.Reset()
-	if code := h.run("list"); code != ExitOK || !strings.Contains(h.out.String(), "e2e-snap") {
+	if code := h.run("list"); code != ExitOK || !strings.Contains(h.out.String(), snapName) {
 		t.Fatalf("list: %d %q %s", code, h.out.String(), h.err.String())
 	}
 	h.out.Reset()
-	if code := h.run("cat", "-s", "e2e-snap", filepath.Join(src, hostile)); code != ExitOK || h.out.String() != "payload" {
+	if code := h.run("cat", "-s", snapName, filepath.Join(src, hostile)); code != ExitOK || h.out.String() != "payload" {
 		t.Fatalf("cat: %d %q %s", code, h.out.String(), h.err.String())
 	}
 	h.out.Reset()
