@@ -325,6 +325,7 @@ func Provision(ctx context.Context, run RemoteRunner, s ProvisionSpec, progress 
 		return p.fail("restricted key", err)
 	}
 	if _, err := p.remote(ctx, "", "mv", "-T", "--", staged, keyFile); err != nil {
+		_, _ = p.remote(context.WithoutCancel(ctx), "", "rm", "-f", "--", staged) // do not leave the staged key behind
 		return p.fail("restricted key", err)
 	}
 	mode := "history can be purged"
