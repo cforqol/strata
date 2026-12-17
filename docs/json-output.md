@@ -58,6 +58,18 @@ the version is unchanged from the previous snapshot, `present`, `size`, `mtime`)
 ### `index`
 `snapshots`, `indexed`, `unindexed`, `vanished`, `rewritten` (names), `clean`.
 
+### `reindex`
+Same document as `index` (it is `index --rebuild`).
+
+### `compare`
+`a`, `b` (the two snapshot names), `path` (as given, empty for everything), `differences` (`[{path, change, kind}]`,
+sorted by path; `change` is `added` (only in B), `removed` (only in A) or `changed`; `kind` is the node kind in the
+snapshot that has it, B for `changed`). Files count as changed when size, modification time or type differ; contents
+are not read. An empty list means no differences.
+
+### `wake`
+`awake` (always `true`; a destination that cannot be woken is an error with exit code 2).
+
 ### `drill`
 `snapshot`, `checked`, `bytes`, `failures` (`[{path, reason}]`), `ok`. Exit code 3 when `ok` is false.
 

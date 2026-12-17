@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Roadmap
 
-Mirrors GitHub milestones (design plan phases 0-7). Each milestone is a bare `X.Y.Z` branch.
+Mirrors GitHub milestones. Each milestone is a bare `X.Y.Z` branch.
 
 | Milestone | Phase | Theme | Tickets |
 | --- | --- | --- | --- |
@@ -16,6 +16,8 @@ Mirrors GitHub milestones (design plan phases 0-7). Each milestone is a bare `X.
 | 1.0.1 | 8 | Hardening after review: extraction and temp-folder safety, index permissions, purge and key-export fixes, selector bounds, release workflow and CI pinning, docs | 56-65 |
 
 | 1.0.2 | 9 | Hardening after the 1.0.1 review: foreign SQLite safety, sanitized errors, exact-host stale locks, test isolation, non-unix build, config trust check, borg safety env, failure-injection tests, docs | 73-79 |
+| 1.0.3 | 10 | Small hardening: notification escaping, sanitized key path, bounded passphrase command output, deadline reporting | 80 |
+| 1.0.4 | 11 | Hardening and maintenance: init order, shared atomic writes, staged authorized_keys, overlay trust, borg 1.2/1.4 CI, compare, wake, reindex | 83-92 |
 
 Ticket numbers 47, 48 and 50-55 were milestone or pull request numbers or unused, and 66 was the 1.0.1 pull request; no ticket carries them.
 

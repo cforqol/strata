@@ -3,4 +3,5 @@ id: CONSTRAINT-001
 name: Supported borg versions
 rule: borg 1.2 and newer 1.x only; 1.1 and 2.x are rejected with the unsupported-version error.
 reason: Stable JSON lines, msgids and --log-json; borg 2 has a different CLI.
+tested: CI job borg-compat runs the adapter, policy, index and frontend tests against pinned, checksummed borg 1.2.8 and 1.4.1 (the ends of the supported range).
 adr: docs/adr/0004-borg-invocation.md

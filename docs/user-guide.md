@@ -32,6 +32,9 @@ After writing, `init` prints the trade-off of the mode in effect; to change it l
 | Find a file anywhere in history | `strata find invoice`, `strata history docs/a.txt` |
 | Get a file back | `strata get -s @~3d docs/a.txt .` |
 | Bulk work with normal tools | `strata mount DIR`, then `strata unmount DIR` |
+| See what changed between two snapshots | `strata compare @~7d @latest docs` |
+| Wake the backup server | `strata wake` (needs the configuration file) |
+| Rebuild the search index | `strata reindex` (same as `strata index --rebuild`) |
 | Back up now | `strata run` |
 | Protect or stop protecting a path | `strata add PATH`, `strata rm PATH` |
 | Check health | `strata diagnose`, `strata status`, `strata verify --due` |
