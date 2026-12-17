@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -72,12 +71,6 @@ func (c *Client) Locks() ([]LockOwner, error) {
 
 // maxPID bounds a plausible process id (Linux allows up to 2^22).
 const maxPID = 1 << 22
-
-// pidAlive reports whether a process exists (EPERM means it does, owned by someone else).
-func pidAlive(pid int) bool {
-	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
-}
 
 // sameHost requires an exact match: a lock held by box.other.org is not ours
 // just because this machine is called box.
