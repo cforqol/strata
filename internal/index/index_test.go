@@ -636,7 +636,7 @@ func TestForeignSQLiteDatabaseIsNeverModified(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`CREATE TABLE paths(x); INSERT INTO paths VALUES('mine')`); err != nil {
+	if _, err := db.ExecContext(context.Background(), `CREATE TABLE paths(x); INSERT INTO paths VALUES('mine')`); err != nil {
 		t.Fatal(err)
 	}
 	_ = db.Close()
@@ -650,11 +650,11 @@ func TestForeignSQLiteDatabaseIsNeverModified(t *testing.T) {
 	}
 	defer func() { _ = db.Close() }()
 	var v string
-	if err := db.QueryRow(`SELECT x FROM paths`).Scan(&v); err != nil || v != "mine" {
+	if err := db.QueryRowContext(context.Background(), `SELECT x FROM paths`).Scan(&v); err != nil || v != "mine" {
 		t.Fatalf("foreign data changed: %q %v", v, err)
 	}
 	var n int
-	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name IN ('meta','versions','snapshots')`).Scan(&n); err != nil || n != 0 {
+	if err := db.QueryRowContext(context.Background(), `SELECT count(*) FROM sqlite_master WHERE name IN ('meta','versions','snapshots')`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("strata tables were added to a foreign file: %d %v", n, err)
 	}
 }

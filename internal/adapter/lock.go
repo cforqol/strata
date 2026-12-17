@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // LockOwner identifies the holder of a repository lock as recorded by borg.
@@ -88,11 +89,13 @@ func sameHost(lockHost, local string) bool {
 // fqdnHostname is the name borg records in its lock (the fully qualified
 // name), falling back to the plain host name when it cannot be resolved.
 func fqdnHostname() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
 	h, err := os.Hostname()
 	if err != nil {
 		return "", err
 	}
-	if cname, err := net.LookupCNAME(h); err == nil {
+	if cname, err := net.DefaultResolver.LookupCNAME(ctx, h); err == nil {
 		if c := strings.TrimSuffix(cname, "."); c != "" {
 			return c, nil
 		}
