@@ -104,7 +104,7 @@ func NewClient(cfg Config) (*Client, error) {
 		cfg.Exec = OSExecutor{}
 	}
 	if cfg.Hostname == nil {
-		cfg.Hostname = os.Hostname
+		cfg.Hostname = fqdnHostname
 	}
 	if cfg.PIDAlive == nil {
 		cfg.PIDAlive = pidAlive
