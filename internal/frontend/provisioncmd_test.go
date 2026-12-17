@@ -64,6 +64,11 @@ func (f *provFake) run(_ context.Context, argv []string, stdin []byte) ([]byte, 
 		return nil, errors.New("exit 2")
 	case c[0] == "useradd":
 		f.files["user"] = c[len(c)-1]
+	case c[0] == "install" && len(c) > 2 && c[len(c)-2] == "/dev/stdin":
+		f.files[c[len(c)-1]] = string(stdin)
+	case c[0] == "mv":
+		f.files[c[len(c)-1]] = f.files[c[len(c)-2]]
+		delete(f.files, c[len(c)-2])
 	case c[0] == "tee":
 		f.files[c[1]] = string(stdin)
 	case c[0] == "cat":
