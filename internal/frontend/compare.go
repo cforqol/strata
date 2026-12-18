@@ -4,6 +4,7 @@ package frontend
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"sort"
@@ -82,6 +83,11 @@ func (a *App) compareCmd(ctx context.Context, b Backend, args []string) int {
 			return a.lookupFailure(ctx, b, sn, p, err)
 		}
 		if lists[i], err = b.Subtree(ctx, sn.Name, root.Path, *depth); err != nil {
+			if errors.Is(err, core.ErrTooLarge) {
+				a.fail(err)
+				_, _ = fmt.Fprintln(a.Err, "hint: compare a smaller folder (give a PATH) or fewer levels (-L)")
+				return ExitConfig
+			}
 			return a.lookupFailure(ctx, b, sn, p, err)
 		}
 	}

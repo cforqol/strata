@@ -103,6 +103,12 @@ func (a *App) initCmd(ctx context.Context, cfgPath string, args []string, log *s
 		return ExitConfig
 	}
 	d := cfg.Destination
+	created := false
+	retryHint := func() {
+		if created {
+			_, _ = fmt.Fprintln(a.Err, "hint: the repository was already created; run init again without --create-repo")
+		}
+	}
 	if *create || *keyOut != "" {
 		b, err := a.Open(Settings{Repo: d.RepoURL(), PassphraseFile: d.PassphraseFile, PassphraseCommand: d.PassphraseCommand}, log)
 		if err != nil {
@@ -112,6 +118,7 @@ func (a *App) initCmd(ctx context.Context, cfgPath string, args []string, log *s
 			if err := b.InitRepo(ctx, *mode); err != nil {
 				return a.failCode(err)
 			}
+			created = true
 			_, _ = fmt.Fprintf(a.Out, "Created repository %s (%s).\n", sanitizeName(d.RepoURL()), *mode)
 		}
 		if *keyOut != "" {
@@ -121,12 +128,15 @@ func (a *App) initCmd(ctx context.Context, cfgPath string, args []string, log *s
 				return ExitConfig
 			}
 			if err := b.ExportKey(ctx, abs); err != nil {
-				return a.failCode(err)
+				code := a.failCode(err)
+				retryHint()
+				return code
 			}
 			_, _ = fmt.Fprintf(a.Out, "Exported the repository key to %s. Move it to offline media.\n", sanitizeName(abs))
 		}
 	}
 	if err := config.WriteNew(cfgPath, text); err != nil {
+		retryHint()
 		if errors.Is(err, config.ErrExists) {
 			a.fail(fmt.Errorf("%w; strata never rewrites it, edit it by hand or remove it first", err))
 		} else {
