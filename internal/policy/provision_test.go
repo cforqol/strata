@@ -82,6 +82,14 @@ func (f *fakeServer) run(_ context.Context, argv []string, stdin []byte) ([]byte
 	case "tee " + cmd[len(cmd)-1]:
 	}
 	switch cmd[0] {
+	case "install":
+		if len(cmd) > 2 && cmd[len(cmd)-2] == "/dev/stdin" {
+			f.files[cmd[len(cmd)-1]] = string(stdin)
+		}
+	case "mv":
+		src, dst := cmd[len(cmd)-2], cmd[len(cmd)-1]
+		f.files[dst] = f.files[src]
+		delete(f.files, src)
 	case "tee":
 		f.files[cmd[1]] = string(stdin)
 		if strings.HasSuffix(cmd[1], ".timer") {
@@ -221,7 +229,7 @@ func TestProvisionRetentionRule(t *testing.T) {
 }
 
 func TestProvisionFailuresAreReported(t *testing.T) {
-	for _, on := range []string{"zfs create", "useradd", "install -d -m 0700 -o strata-laptop /tank/backups/laptop/repo", "tee /home/strata-laptop/.ssh/authorized_keys", "daemon-reload", "enable --now"} {
+	for _, on := range []string{"zfs create", "useradd", "install -d -m 0700 -o strata-laptop /tank/backups/laptop/repo", "mv -T -- /home/strata-laptop/.ssh/authorized_keys.strata-new /home/strata-laptop/.ssh/authorized_keys", "daemon-reload", "enable --now"} {
 		srv := newServer()
 		srv.failOn = on
 		res, err := Provision(context.Background(), srv.run, goodSpec(), nil)
@@ -258,7 +266,7 @@ func TestProvisionRefusesToWriteThroughSymlinks(t *testing.T) {
 }
 
 func TestProvisionLaterStepFailures(t *testing.T) {
-	for _, on := range []string{"install -d -m 0700 -o strata-laptop /home", "chown strata-laptop", "chmod 0600", "chmod 0755", "tee /etc/systemd/system", "tee /usr/local/sbin", "systemctl start"} {
+	for _, on := range []string{"install -d -m 0700 -o strata-laptop /home", "install -m 0600 -o strata-laptop", "mv -T", "chmod 0755", "tee /etc/systemd/system", "tee /usr/local/sbin", "systemctl start"} {
 		srv := newServer()
 		srv.failOn = on
 		if _, err := Provision(context.Background(), srv.run, goodSpec(), nil); err == nil {

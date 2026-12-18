@@ -207,11 +207,14 @@ Browse
 Verify and maintain
   drill [-s SEL] [-n N]             restore a size-stratified sample to a temporary place and verify it
   index [--status|--rebuild]        build or inspect the search index (it builds itself when needed)
+  compare [-L N] SEL_A SEL_B [PATH]  what differs between two snapshots (strata compare -h)
 
 Backup
   run [--job A,B]                   run the configured jobs now (snapshot, retention, verify)
   run [--name N] PATH...            back up PATHs into a new snapshot now (ad hoc)
   status                            last attempt and last success of every job
+  wake                              wake the destination and wait until it answers
+  reindex                           discard the search index and build it again (same as index --rebuild)
   diagnose                          read-only health check with the command that fixes each finding
   verify [--due|--structure|--full|--drill]   check the repository (weekly structure, monthly full, weekly restore drill)
   add [--job J] PATH...             protect another folder from the next snapshot on (tool-owned overlay)
@@ -303,6 +306,14 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		run = a.drillCmd
 	case "index":
 		run = a.indexCmd
+	case "reindex":
+		run = func(ctx context.Context, b Backend, args []string) int {
+			return a.indexCmd(ctx, b, append([]string{"--rebuild"}, args...))
+		}
+	case "compare":
+		run = a.compareCmd
+	case "wake":
+		run = a.wakeCmd
 	case "status":
 		run = a.statusCmd
 	case "verify":

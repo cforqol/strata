@@ -4,7 +4,7 @@
 A file manager for Borg backups: browse, search, and retrieve any version of any
 file, from any point in time.
 
-Status: 1.0.3. See [docs/user-guide.md](docs/user-guide.md). One small Go executable; the only runtime
+Status: 1.0.4. See [docs/user-guide.md](docs/user-guide.md). One small Go executable; the only runtime
 dependency is `borg` (1.2 or newer 1.x).
 
 ## Try it
@@ -37,6 +37,9 @@ dependency is `borg` (1.2 or newer 1.x).
 | `strata history PATH` | Every version of a path, including the snapshot where it vanished |
 | `strata drill [-s SEL] [-n N] [--seed N]` | Restore a size-stratified sample to a temporary place and verify it |
 | `strata index [--status\|--rebuild]` | Inspect or rebuild the search index (it builds itself when needed) |
+| `strata reindex` | Discard the search index and build it again (same as `index --rebuild`) |
+| `strata compare [-L N] SEL_A SEL_B [PATH]` | List what differs between two snapshots (added, removed, changed by size, modification time or type; contents are not read) |
+| `strata wake` | Wake the destination and wait until it answers (needs the configuration file) |
 | `strata cat [-s SEL] PATH` | Stream a file to standard output |
 | `strata get [-s SEL] PATH DEST` | Copy a file or folder out (never overwrites) |
 | `strata open [-s SEL] PATH` | Extract to a temporary place and open with the desktop handler |

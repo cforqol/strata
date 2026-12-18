@@ -3,6 +3,7 @@
 package core
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -51,5 +52,20 @@ func TestDateSelectorKeepsItsDay(t *testing.T) {
 	}
 	if other := s.cutoff(Env{Loc: time.UTC}); other.Day() != 20 {
 		t.Errorf("a different resolve zone shifted the day: %v", other)
+	}
+}
+
+// A name of the maximum length keeps round-tripping through String() (found by the fuzz job).
+func TestMaxLengthNameRoundTrips(t *testing.T) {
+	name := strings.Repeat("a", maxSelectorLen)
+	s, err := ParseSelector("@"+name, time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := ParseSelector(s.String(), time.UTC); err != nil || again != s {
+		t.Fatalf("%v %v", again, err)
+	}
+	if _, err := ParseSelector("@"+name+"a", time.UTC); err == nil {
+		t.Fatal("one byte over the limit must be refused")
 	}
 }

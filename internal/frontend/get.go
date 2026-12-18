@@ -41,7 +41,11 @@ func (a *App) restoreInto(ctx context.Context, b Backend, sn core.Snapshot, node
 	if !exists(got) {
 		return false, fmt.Errorf("borg restored nothing for /%s; the snapshot may not contain it", node.Path)
 	}
-	if err := renameNoReplace(got, final); err != nil {
+	fellBack, err := moveIntoPlace(got, final)
+	if fellBack && a.Err != nil {
+		_, _ = fmt.Fprintln(a.Err, "strata: warning: this filesystem cannot refuse to replace a file atomically; the no-overwrite check is best effort here")
+	}
+	if err != nil {
 		if errors.Is(err, fs.ErrExist) {
 			return false, fmt.Errorf("%s already exists; strata never overwrites, choose another destination", final)
 		}
@@ -49,6 +53,9 @@ func (a *App) restoreInto(ctx context.Context, b Backend, sn core.Snapshot, node
 	}
 	return warnings, nil
 }
+
+// moveIntoPlace is renameNoReplace; a variable so tests can simulate a filesystem without it.
+var moveIntoPlace = renameNoReplace
 
 // get copies a file or folder out of a snapshot to DEST. When DEST is an
 // existing directory the item is placed inside it under its own name.

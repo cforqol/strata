@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/cforqol/strata/internal/atomicfile"
 )
 
 // Scheduled runs are system timer units, not a resident daemon (plan 8.5).
@@ -161,25 +163,7 @@ func WriteUnits(dir string, units map[string]string) ([]string, error) {
 		if !ok {
 			continue
 		}
-		tmp, err := os.CreateTemp(dir, ".unit-*")
-		if err != nil {
-			return names, err
-		}
-		if _, err := tmp.WriteString(body); err != nil {
-			_ = tmp.Close()
-			_ = os.Remove(tmp.Name())
-			return names, err
-		}
-		if err := tmp.Close(); err != nil {
-			_ = os.Remove(tmp.Name())
-			return names, err
-		}
-		if err := os.Chmod(tmp.Name(), 0o644); err != nil { // #nosec G302 -- unit files are meant to be world readable
-			_ = os.Remove(tmp.Name())
-			return names, err
-		}
-		if err := os.Rename(tmp.Name(), filepath.Join(dir, name)); err != nil {
-			_ = os.Remove(tmp.Name())
+		if err := atomicfile.Write(filepath.Join(dir, name), []byte(body), 0o644, ".unit-"); err != nil { // #nosec G302 -- unit files are meant to be world readable
 			return names, err
 		}
 		names = append(names, name)

@@ -5,7 +5,7 @@ layers:
   adapter: Runs borg via argv (no shell), parses JSON output, validates records, normalizes errors, manages locks.
   core: Virtual filesystem (snapshots, nodes, versions, changes, streams). Direct implementation queries borg each time.
   policy: Jobs, run sequence, retention, availability and wake, state, recovery, verification tiers, notifications, scheduling units, add/rm overlay, forget, purge, provisioning (core never imports it).
-  frontend: CLI (list, cat, run, ls, get, open, init, find, history, drill, index, status, shell, add, rm, provision, schedule, diagnose, verify, mount, unmount, forget, purge).
+  frontend: CLI (list, cat, run, ls, get, open, init, find, history, drill, index, status, shell, add, rm, provision, schedule, diagnose, verify, mount, unmount, forget, purge, compare, wake, reindex).
 rules:
   - id: LOGIC-001
     rule: Core and adapter never import policy or frontend; enforced by internal/arch.
@@ -67,6 +67,7 @@ features:
   - {id: FEAT-007, name: "Forget one snapshot, purge a path from history, append-only choice"}
   - {id: FEAT-008, name: Remote server provisioning}
   - {id: FEAT-009, name: Mount and unmount snapshots}
+  - {id: FEAT-010, name: "Compare snapshots, wake the destination, rebuild the index"}
 failures:
   - {id: FAIL-001, title: "CI lint failed on the first adapter push (errorlint, staticcheck)"}
   - {id: FAIL-002, title: "CI lint failed (noctx) on exec.Command in lock_test.go"}

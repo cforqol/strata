@@ -111,3 +111,18 @@ func TestErrorsNeverCarryEscapeSequences(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+func TestRestoreWarnsWhenNoReplaceIsUnavailable(t *testing.T) {
+	old := moveIntoPlace
+	defer func() { moveIntoPlace = old }()
+	moveIntoPlace = func(src, dst string) (bool, error) { return true, renameNoReplaceFallback(src, dst) }
+	h := newHarness(map[string]string{})
+	final := filepath.Join(t.TempDir(), "a.txt")
+	b := &raceBackend{fakeBackend: &fakeBackend{}}
+	if _, err := h.app.restoreInto(context.Background(), b, core.Snapshot{Name: "s"}, core.Node{Name: "a.txt", Path: "a.txt"}, final); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.err.String(), "best effort") {
+		t.Fatalf("no warning: %q", h.err.String())
+	}
+}

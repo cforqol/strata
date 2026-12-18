@@ -318,13 +318,15 @@ func Provision(ctx context.Context, run RemoteRunner, s ProvisionSpec, progress 
 			return p.fail("restricted key", fmt.Errorf("%s is a symbolic link; refusing to write through it as administrator", path))
 		}
 	}
-	if _, err := p.remote(ctx, p.res.AuthLine+"\n", "tee", keyFile); err != nil {
+	// Write a new file next to the final one and move it into place, so a
+	// reader never sees half a key and nothing is written through a link.
+	staged := keyFile + ".strata-new"
+	if _, err := p.remote(ctx, p.res.AuthLine+"\n", "install", "-m", "0600", "-o", acct, "/dev/stdin", staged); err != nil {
 		return p.fail("restricted key", err)
 	}
-	for _, c := range [][]string{{"chown", acct, keyFile}, {"chmod", "0600", keyFile}} {
-		if _, err := p.remote(ctx, "", c...); err != nil {
-			return p.fail("restricted key", err)
-		}
+	if _, err := p.remote(ctx, "", "mv", "-T", "--", staged, keyFile); err != nil {
+		_, _ = p.remote(context.WithoutCancel(ctx), "", "rm", "-f", "--", staged) // do not leave the staged key behind
+		return p.fail("restricted key", err)
 	}
 	mode := "history can be purged"
 	if s.AppendOnly {

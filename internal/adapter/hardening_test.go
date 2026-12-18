@@ -29,3 +29,11 @@ func TestPassphraseCommandOutputIsBounded(t *testing.T) {
 		t.Fatal("an oversized command output must fail")
 	}
 }
+
+func TestForeignLockMessageNamesThisHost(t *testing.T) {
+	c := lockClient(t, repoWithRoster(t, `{"exclusive":[["other.org@1",42,0]]}`), nil, false)
+	_, err := c.ClearStaleLocks(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "box.lan") || !strings.Contains(err.Error(), "BORG_HOST_ID") {
+		t.Fatalf("%v", err)
+	}
+}

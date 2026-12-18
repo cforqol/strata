@@ -115,7 +115,7 @@ func (c *Client) ClearStaleLocks(ctx context.Context) (int, error) {
 		switch {
 		case !sameHost(o.Host, host):
 			return 0, &Error{Kind: KindLock, Op: "break-lock", ExitCode: -1,
-				Msg: fmt.Sprintf("lock held by another host (%s); owner cannot be confirmed dead", sanitize(o.Host))}
+				Msg: fmt.Sprintf("lock held by another host (%s); owner cannot be confirmed dead (this host is %q: if the lock is really ours, borg recorded a different host name, for example a short name or a BORG_HOST_ID override; clear it with borg break-lock)", sanitize(o.Host), sanitize(host))}
 		case c.alive(o.PID):
 			return 0, &Error{Kind: KindLock, Op: "break-lock", ExitCode: -1,
 				Msg: fmt.Sprintf("lock held by running process %d", o.PID)}

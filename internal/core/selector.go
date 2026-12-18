@@ -81,7 +81,15 @@ func ParseSelector(s string, loc *time.Location) (Selector, error) {
 	bad := func(detail string) (Selector, error) {
 		return Selector{}, &SelectorError{Input: s, Err: ErrBadSelector, Detail: detail}
 	}
-	if len(s) > maxSelectorLen || strings.ContainsRune(s, 0) {
+	// The limit applies to the text after "@" and "@=", so the canonical form
+	// that String() prints for a name of the maximum length parses again.
+	n := len(s)
+	if strings.HasPrefix(s, "@=") {
+		n -= 2
+	} else if strings.HasPrefix(s, "@") {
+		n--
+	}
+	if n > maxSelectorLen || strings.ContainsRune(s, 0) {
 		return bad("too long or contains NUL")
 	}
 	if loc == nil {

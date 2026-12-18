@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -95,15 +96,12 @@ func (a *App) initCmd(ctx context.Context, cfgPath string, args []string, log *s
 		}
 		return a.failCode(err)
 	}
-	if err := config.WriteNew(cfgPath, text); err != nil {
-		if errors.Is(err, config.ErrExists) {
-			a.fail(fmt.Errorf("%w; strata never rewrites it, edit it by hand or remove it first", err))
-		} else {
-			a.fail(err)
-		}
+	// Refuse early, before anything is created: the file is written last so a
+	// failed repository creation never leaves a configuration that blocks a retry.
+	if _, err := os.Lstat(cfgPath); err == nil {
+		a.fail(fmt.Errorf("%w; strata never rewrites it, edit it by hand or remove it first", config.ErrExists))
 		return ExitConfig
 	}
-	_, _ = fmt.Fprintf(a.Out, "Wrote %s (mode 0600).\n", cfgPath)
 	d := cfg.Destination
 	if *create || *keyOut != "" {
 		b, err := a.Open(Settings{Repo: d.RepoURL(), PassphraseFile: d.PassphraseFile, PassphraseCommand: d.PassphraseCommand}, log)
@@ -128,6 +126,15 @@ func (a *App) initCmd(ctx context.Context, cfgPath string, args []string, log *s
 			_, _ = fmt.Fprintf(a.Out, "Exported the repository key to %s. Move it to offline media.\n", sanitizeName(abs))
 		}
 	}
+	if err := config.WriteNew(cfgPath, text); err != nil {
+		if errors.Is(err, config.ErrExists) {
+			a.fail(fmt.Errorf("%w; strata never rewrites it, edit it by hand or remove it first", err))
+		} else {
+			a.fail(err)
+		}
+		return ExitConfig
+	}
+	_, _ = fmt.Fprintf(a.Out, "Wrote %s (mode 0600).\n", cfgPath)
 	a.printHistoryChoice(d, *history == "")
 	a.printRecoverySet(d, *keyOut != "")
 	return ExitOK

@@ -145,6 +145,8 @@ type Config struct {
 	Source      string // path of the main file
 	// OverlayOrphans names overlay jobs the main file no longer defines; their entries are ignored.
 	OverlayOrphans []string
+	// Warnings are non-fatal findings about the configuration's surroundings.
+	Warnings []string
 }
 
 // Env locates files; it is injected so tests need no real home directory.
@@ -240,7 +242,13 @@ func Load(path string, env Env) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	if w := dirWarning(path); w != "" {
+		cfg.Warnings = append(cfg.Warnings, w)
+	}
 	ov := env.OverlayPath()
+	if err := checkTrusted(ov); err != nil {
+		return nil, &Error{File: ov, Msg: strings.Replace(err.Error(), "configuration file", "overlay file", 1), Err: err}
+	}
 	osrc, err := readBounded(ov)
 	switch {
 	case errors.Is(err, os.ErrNotExist):

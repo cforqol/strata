@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+id: FEAT-010
+name: Compare snapshots, wake the destination, rebuild the index
+status: implemented
+version: 1.0.4
+tickets: [92]
+description: compare lists what differs between two snapshots (optionally under one path, to a depth); wake wakes the configured destination and waits until it answers; reindex discards the search index and builds it again, the same as index --rebuild.
+commands:
+  - strata compare [-L N] SEL_A SEL_B [PATH]   # -L 1..64, default 64
+  - strata wake
+  - strata reindex
+verification:
+  - Frontend tests for diffNodes (added, removed, changed by kind, size or modification time, link target) and for the human and JSON output of compare (docs/json-output.md).
+  - Usage errors (fewer than two selectors, more than three arguments, -L outside 1..64) exit with the configuration code.
+  - wake without a configuration file fails with the configuration code; with one it ensures availability and reports awake.
+  - reindex behaves as index --rebuild (docs/json-output.md, index).
+limitations:
+  - compare reads no contents; files count as changed when size, modification time or type differ.
+  - wake needs the configuration file (it names the destination and how to wake it).
+  - Linux only, like the rest of strata.
+related_failures: []
