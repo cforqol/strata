@@ -344,9 +344,25 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		return a.failCode(err)
 	}
 	a.cur = st
+	a.warnConfig(cmd)
 	code = run(ctx, b, cargs)
 	a.scheduleIndexing(b, st, globals(*repo, *pass, *cfgFlag), cmd)
 	return code
+}
+
+// warnConfig prints findings about the configuration once per command, before
+// it runs (not for machine-readable output nor the interactive shell).
+func (a *App) warnConfig(cmd string) {
+	cfg := a.cur.Config
+	if cfg == nil || a.json || cmd == "shell" || cmd == "sh" {
+		return
+	}
+	for _, w := range cfg.Warnings {
+		_, _ = fmt.Fprintf(a.Err, "strata: warning: %s\n", sanitizeName(w))
+	}
+	for _, n := range cfg.OverlayOrphans {
+		_, _ = fmt.Fprintf(a.Err, "strata: warning: the overlay has entries for job %s, which the configuration no longer defines; they are ignored\n", sanitizeName(n))
+	}
 }
 
 // globals are the flags a detached child needs to find the same repository.
