@@ -27,3 +27,4 @@
 2026-12-17T22:36Z 1.0.3 content complete: #80 partial (pango, key path, stderr bound); nologin rejected (forced command needs login shell); rest deferred
 2026-12-17T22:57Z release: 1.0.3 tagged and published; milestone 11 closed; roadmap complete
 2026-12-17T23:33Z 1.0.4 content complete: #83-#92 (#90 decided: sleeps and Background ctx in Open kept; #89 index coverage 88.1)
+2026-12-18T00:11Z release: 1.0.4 tagged and published; milestone 12 closed; roadmap complete
