@@ -13,6 +13,7 @@ Hardening and maintenance release (#83-#92). New commands: `compare`, `wake`, `r
 - `get` warns when the no-replace rename (`renameat2` NOREPLACE) is unavailable (#86).
 - The lock-mismatch error names this host and mentions `BORG_HOST_ID` (#87).
 - Configuration trust (#88): an overlay file that is group or world writable, or owned by another user, is refused. A group or world writable configuration folder only gives a warning, since user-private-group homes are common.
+- A selector name of the maximum length (4096 bytes) parses again from its canonical `@=NAME` form (found by the fuzz job).
 - A lock owner that exited but was not yet reaped (a zombie) now counts as gone, so a crashed holder's stale lock is cleared; found by the new borg-compat job with the standalone borg binaries.
 
 ## Tests and CI

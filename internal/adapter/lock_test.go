@@ -155,7 +155,16 @@ func TestIntegrationStaleLock(t *testing.T) {
 		t.Fatalf("live holder must not be cleared: %v", err)
 	}
 	reap() // crash the holder: the lock stays behind
-	n, err := c.ClearStaleLocks(context.Background())
+	// Standalone borg binaries run the work in a child of the process we
+	// killed; give it a moment to disappear before expecting a clean roster.
+	var n int
+	var err error
+	for stop := time.Now().Add(10 * time.Second); ; {
+		if n, err = c.ClearStaleLocks(context.Background()); err == nil || time.Now().After(stop) {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 	if err != nil || n != 1 {
 		t.Fatalf("clear: %d %v", n, err)
 	}
