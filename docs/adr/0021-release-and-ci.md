@@ -6,7 +6,7 @@ Status: accepted
 Shipped across 1.0.0 (#42, #45) and 1.0.1 (#64).
 
 - **Pinned inputs.** Every GitHub action is pinned to a commit SHA (version in a comment). The Go
-  toolchain is fixed: 1.24 for tests, fuzz and performance jobs; one fixed current release for the
+  toolchain is fixed: 1.26 for tests, fuzz and performance jobs; one fixed current release for the
   vulnerability scan and the release builds. golangci-lint is pinned (v2.16.0); gitleaks is pinned and
   its download is checked against a SHA-256 sum. Dependabot proposes weekly updates for actions and Go
   modules.

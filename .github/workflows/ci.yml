@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with: {go-version: "1.24"}
+        with: {go-version: "1.26"}
       - name: gofmt
         run: |
           unformatted="$(gofmt -l .)"
@@ -47,7 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with: {go-version: "1.24"}
+        with: {go-version: "1.26"}
       - name: Install pinned borg ${{ matrix.borg }}
         run: |
           set -euo pipefail
@@ -81,7 +81,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with: {go-version: "1.24"}
+        with: {go-version: "1.26"}
       - name: Install borgbackup
         run: sudo apt-get update -qq && sudo apt-get install -y -qq borgbackup && borg --version
       - run: go test -count=1 -run TestPerfTargets -v ./internal/core
@@ -109,7 +109,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with: {go-version: "1.24"}
+        with: {go-version: "1.26"}
       - name: Fuzz parsers (10s each)
         run: |
           set -euo pipefail

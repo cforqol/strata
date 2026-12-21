@@ -19,6 +19,7 @@ Mirrors GitHub milestones. Each milestone is a bare `X.Y.Z` branch.
 | 1.0.3 | 10 | Small hardening: notification escaping, sanitized key path, bounded passphrase command output, deadline reporting | 80 |
 | 1.0.4 | 11 | Hardening and maintenance: init order, shared atomic writes, staged authorized_keys, overlay trust, borg 1.2/1.4 CI, compare, wake, reindex | 83-92 |
 | 1.0.5 | 12 | Polish: compare hint, configuration warnings everywhere, init retry hint | 94-97 |
+| 1.0.6 | 99 | Toolchain: Go 1.26, sqlite 1.64.0, x/sys 0.51.0 | 99 |
 
 Ticket numbers 47, 48 and 50-55 were milestone or pull request numbers or unused, and 66 was the 1.0.1 pull request; no ticket carries them.
 

@@ -4,7 +4,7 @@
 A file manager for Borg backups: browse, search, and retrieve any version of any
 file, from any point in time.
 
-Status: 1.0.5. See [docs/user-guide.md](docs/user-guide.md). One small Go executable; the only runtime
+Status: 1.0.6. See [docs/user-guide.md](docs/user-guide.md). One small Go executable; the only runtime
 dependency is `borg` (1.2 or newer 1.x).
 
 ## Try it
