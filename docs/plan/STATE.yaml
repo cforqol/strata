@@ -12,6 +12,6 @@ baselines:
 decisions: docs/plan/DECISIONS.log
 last_release: "1.0.5 (https://github.com/cforqol/strata/releases/tag/1.0.5)"
 notes:
-  - Local checks use Go 1.24.5 and golangci-lint 2.16.0; run lint before pushing.
+  - Local checks use Go 1.26 and golangci-lint 2.16.0; run lint before pushing.
   - Tag and branch share a name; push refs/tags/X and delete refs/heads/X explicitly.
   - No QA subagent tool was available; tickets were self-reviewed.

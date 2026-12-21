@@ -24,7 +24,7 @@ Scope: strata 1.0.6 (client only; the backup server is stock borg behind a restr
 | Path handling | Snapshot paths normalised; `..` and NUL rejected; extraction never overwrites, even a file created during extraction | `FuzzNormalizePath`, get tests |
 | Configuration input | Strict TOML decoding, unknown keys rejected, validation errors typed | `FuzzParse`, `FuzzOverlayDecode`, `FuzzParseSpan` |
 | Mount | Read-only by borg's mount default (strata passes no write option), mount point must be an empty folder, option-looking values rejected | mount tests |
-| Supply chain | Few dependencies, lockfile, CI runs `govulncheck` (pinned version, Go 1.27.5), gitleaks, pinned actions, pinned golangci-lint, Dependabot; tests, fuzzing and perf use Go 1.24 (floating patch release) while the vulnerability scan and release builds pin Go 1.27.5 | CI workflow |
+| Supply chain | Few dependencies, lockfile, CI runs `govulncheck` (pinned version, Go 1.27.5), gitleaks, pinned actions, pinned golangci-lint, Dependabot; tests, fuzzing and perf use Go 1.26 (floating patch release) while the vulnerability scan and release builds pin Go 1.27.5 | CI workflow |
 | Foreign SQLite files (1.0.2) | The index never modifies a SQLite file that is not a strata index; one holding foreign tables is left untouched | index tests |
 | Stale locks (1.0.2) | Cleared only when the lock owner's host matches this host exactly; the roster is re-read before clearing; PIDs are bounded | adapter lock tests |
 | Configuration trust (1.0.2) | The configuration file (it can run hooks and commands) must not be group or world writable nor owned by another user; overlay entries for jobs the file no longer defines are ignored with a warning | config tests |

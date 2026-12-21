@@ -5,9 +5,9 @@ Status: accepted
 
 Plan 5 asks for a disposable index that accelerates the core and never replaces it. Decisions:
 
-- **Driver: `modernc.org/sqlite`, pinned to v1.38.2.** Pure Go, so `CGO_ENABLED=0` still gives one
+- **Driver: `modernc.org/sqlite`, pinned to v1.64.0.** Pure Go, so `CGO_ENABLED=0` still gives one
   static binary (ADR 0003). The alternative (`mattn/go-sqlite3`) needs cgo and a C toolchain per
-  target. v1.38.2 is the newest release that builds with Go 1.24 (later ones require 1.26); raise
+  target. v1.64.0 requires Go 1.26 (the minimum since 1.0.6, #99); raise
   both together when the toolchain moves. Cost: the driver is several times slower than C SQLite
   and charges per bound parameter, which shaped the write path (below).
 - **Model (plan 5.2).** `snapshots` (name, archive id, time, status, indexed_at), `paths` (unique
