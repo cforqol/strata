@@ -31,3 +31,4 @@
 2026-12-18T03:39Z 1.0.5 content complete: #94-#97 (#97 partial: remaining coverage is OS error branches)
 2026-12-18T03:53Z release: 1.0.5 tagged and published; milestone 13 closed
 2026-12-20T00:00Z #99: minimum Go 1.26, sqlite v1.64.0, x/sys v0.51.0; CI test/fuzz/perf/borg-compat on Go 1.26 (go.sum assembled by hand from the Dependabot branches, no local Go; CI authoritative)
+2026-12-20T00:00Z release: 1.0.6 tagged and published (PR #100); roadmap complete
