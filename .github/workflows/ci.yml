@@ -32,7 +32,7 @@ jobs:
           pct="$(go tool cover -func=coverage.out | tail -1 | awk '{gsub("%","",$NF); print $NF}')"
           echo "coverage: ${pct}%"
           awk -v p="$pct" 'BEGIN { exit (p >= 90.0) ? 0 : 1 }' || { echo "coverage ${pct}% is below 90%" >&2; exit 1; }
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with: {version: v2.16.0}
   borg-compat:
     # The supported range is borg 1.2 and newer 1.x (docs/constraints/borg-versions.yaml): run the real-borg tests on both ends.
